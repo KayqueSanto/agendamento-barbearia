@@ -1,0 +1,162 @@
+-- Agendamento Barbearia — banco no Supabase (Postgres)
+-- Como usar: no painel do Supabase, abra SQL Editor > New query,
+-- cole todo este arquivo e clique em Run. Rode 1 vez só.
+-- Depois o app (index.html) já conecta com a URL e a chave anon
+-- que estão em config.js.
+
+-- ATENÇÃO (segurança): as políticas abaixo são permissivas de
+-- propósito para o app estático funcionar no GitHub Pages sem
+-- servidor: qualquer visitante com a chave anon pode ler e gravar
+-- as tabelas. Isso é nível protótipo. Para vender com segurança,
+-- o próximo passo é apertar as políticas (RLS por loja) ou usar
+-- Edge Functions para as ações de admin/dono. NUNCA exponha a
+-- chave secret / service_role no código ou no GitHub.
+
+create extension if not exists pgcrypto;
+
+create table if not exists platform (
+  key text primary key,
+  value text
+);
+
+create table if not exists shops (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  name text not null,
+  tagline text default '',
+  address text default '',
+  whatsapp text default '',
+  instagram text default '',
+  timezone text default 'America/Sao_Paulo',
+  admin_pin_hash text not null,
+  active boolean not null default true,
+  max_days_ahead integer not null default 30,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists services (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  name text not null,
+  price numeric not null default 0,
+  duration integer not null default 30,
+  description text default '',
+  active boolean not null default true,
+  ord integer not null default 0
+);
+
+create table if not exists barbers (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  name text not null,
+  specialty text default '',
+  phone text default '',
+  color text default '#f59e0b',
+  max_days_ahead integer not null default 30,
+  active boolean not null default true,
+  ord integer not null default 0
+);
+
+-- Migração: quem já rodou o SQL antigo ganha a coluna phone
+-- (não dá erro se a coluna já existir).
+do $$
+begin
+  alter table barbers add column if not exists phone text default '';
+exception when duplicate_column then null;
+end $$;
+
+-- Migração: quem já rodou o SQL antigo ganha a coluna max_days_ahead
+-- nos barbeiros (não dá erro se a coluna já existir). O limite da
+-- loja continua valendo como padrão quando o barbeiro não tem o seu.
+do $$
+begin
+  alter table barbers add column if not exists max_days_ahead integer not null default 30;
+exception when duplicate_column then null;
+end $$;
+
+-- Migração: quem já rodou o SQL antigo ganha a coluna end_date nos bloqueios
+-- (não dá erro se a coluna já existir). Bloqueios antigos, sem end_date,
+-- passam a valer só o dia de início, como na versão local.
+do $$
+begin
+  alter table blocks add column if not exists end_date text;
+exception when duplicate_column then null;
+end $$;
+update blocks set end_date = date where end_date is null or end_date = '';
+
+create table if not exists working_hours (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  weekday integer not null,
+  open text,
+  close text,
+  lunch_start text,
+  lunch_end text,
+  closed boolean not null default false,
+  unique (shop_id, weekday)
+);
+
+create table if not exists blocks (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  date text not null,
+  end_date text,
+  barber_id uuid,
+  reason text default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists bookings (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  code text not null,
+  customer_name text not null,
+  phone text not null,
+  service_id uuid,
+  service_name text not null,
+  service_price numeric not null default 0,
+  barber_id uuid,
+  barber_name text not null,
+  date text not null,
+  start_min integer not null,
+  end_min integer not null,
+  status text not null default 'confirmed',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists daily_stats (
+  shop_id uuid not null references shops(id) on delete cascade,
+  date text not null,
+  booked integer not null default 0,
+  cancelled integer not null default 0,
+  rescheduled integer not null default 0,
+  primary key (shop_id, date)
+);
+
+-- Índices úteis para as consultas do app
+create index if not exists idx_bookings_shop_date on bookings (shop_id, date, start_min);
+create index if not exists idx_bookings_phone on bookings (shop_id, phone);
+create index if not exists idx_services_shop on services (shop_id, ord);
+create index if not exists idx_barbers_shop on barbers (shop_id, ord);
+create index if not exists idx_blocks_shop_date on blocks (shop_id, date);
+create index if not exists idx_blocks_shop_end_date on blocks (shop_id, end_date);
+
+-- RLS ligado em todas as tabelas + políticas permissivas (anon).
+-- Ver o aviso de segurança no topo deste arquivo.
+alter table platform enable row level security;
+alter table shops enable row level security;
+alter table services enable row level security;
+alter table barbers enable row level security;
+alter table working_hours enable row level security;
+alter table blocks enable row level security;
+alter table bookings enable row level security;
+alter table daily_stats enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array['platform','shops','services','barbers','working_hours','blocks','bookings','daily_stats'] loop
+    execute format('drop policy if exists %I on %I', 'anon_all_' || t, t);
+    execute format('create policy %I on %I for all to anon using (true) with check (true)', 'anon_all_' || t, t);
+  end loop;
+end $$;
