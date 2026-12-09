@@ -80,16 +80,19 @@ try { db.prepare("ALTER TABLE barbers ADD COLUMN phone TEXT NOT NULL DEFAULT ''"
 try { db.prepare("ALTER TABLE blocks ADD COLUMN end_date TEXT").run(); } catch (e) {}
 try { db.prepare("ALTER TABLE barbers ADD COLUMN max_days_ahead INTEGER NOT NULL DEFAULT 30").run(); } catch (e) {}
 try {
-  const hasBarberCol = db.prepare("PRAGMA table_info(working_hours)").all().some((c) => c.name === "barber_id");
+  const cols = db.prepare("PRAGMA table_info(working_hours)").all();
+  const hasBarberCol = cols.some((c) => c.name === "barber_id");
   const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='working_hours'").get()?.sql || "";
   if (!hasBarberCol || sql.includes("UNIQUE(shop_id, weekday)")) {
+    // Se a coluna ainda não existe, o SELECT não pode citar barber_id: usa '' no lugar.
+    const barberSel = hasBarberCol ? "COALESCE(barber_id, '')" : "''";
     db.exec(`CREATE TABLE IF NOT EXISTS working_hours_new (
       id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
       weekday INTEGER NOT NULL, open TEXT, close TEXT, lunch_start TEXT, lunch_end TEXT,
       closed INTEGER NOT NULL DEFAULT 0, barber_id TEXT NOT NULL DEFAULT '', UNIQUE(shop_id, weekday, barber_id)
     );
     INSERT OR IGNORE INTO working_hours_new(id, shop_id, weekday, open, close, lunch_start, lunch_end, closed, barber_id)
-      SELECT id, shop_id, weekday, open, close, lunch_start, lunch_end, closed, COALESCE(barber_id, '') FROM working_hours;
+      SELECT id, shop_id, weekday, open, close, lunch_start, lunch_end, closed, ${barberSel} FROM working_hours;
     DROP TABLE working_hours;
     ALTER TABLE working_hours_new RENAME TO working_hours;`);
   }
@@ -396,11 +399,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, booking: bookingOut(db.prepare("SELECT * FROM bookings WHERE id=?").get(row.id)) });
     }
 
-    // ----- lista do dia do barbeiro (sem PIN, só hoje, só confirmados) -----
+    // ----- lista do dia do barbeiro (só com o PIN da loja, só hoje, só confirmados) -----
     const today = p.match(/^\/api\/shops\/([^/]+)\/today$/);
     if (m === "GET" && today) {
       const shop = getShop(decodeURIComponent(today[1]));
       if (!shop || !shop.active) return send(res, 404, { error: "Barbearia não encontrada" });
+      if (!checkAdminPin(shop, url.searchParams.get("pin") || "").ok) return send(res, 401, { error: "PIN incorreto" });
       const barberId = url.searchParams.get("barberId") || "";
       if (!barberId) return send(res, 400, { error: "Escolha o barbeiro" });
       const barber = db.prepare("SELECT id,name,phone FROM barbers WHERE id=? AND shop_id=? AND active=1").get(barberId, shop.id);
@@ -415,11 +419,22 @@ const server = http.createServer(async (req, res) => {
     if (m === "GET" && upcoming) {
       const shop = getShop(decodeURIComponent(upcoming[1]));
       if (!shop || !shop.active) return send(res, 404, { error: "Barbearia não encontrada" });
+      if (!checkAdminPin(shop, url.searchParams.get("pin") || "").ok) return send(res, 401, { error: "PIN incorreto" });
       const barberId = url.searchParams.get("barberId") || "";
       if (!barberId) return send(res, 400, { error: "Escolha o barbeiro" });
       const rows = db.prepare("SELECT id,customer_name,service_name,start_min,end_min,date FROM bookings WHERE shop_id=? AND barber_id=? AND date>? AND status='confirmed' ORDER BY date, start_min LIMIT 60").all(shop.id, barberId, todayISO());
       const fmt = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
       return send(res, 200, { bookings: rows.map(r => ({ id: r.id, date: r.date, name: r.customer_name, service: r.service_name, start: fmt(r.start_min), end: fmt(r.end_min) })) });
+    }
+
+    // ----- lista do barbeiro: login com o PIN da loja (ou PIN master do dono) -----
+    const barberLogin = p.match(/^\/api\/shops\/([^/]+)\/barber\/login$/);
+    if (m === "POST" && barberLogin) {
+      const shop = getShop(decodeURIComponent(barberLogin[1]));
+      if (!shop) return send(res, 404, { error: "Barbearia não encontrada" });
+      const b = await readBody(req);
+      const r = checkAdminPin(shop, b.pin);
+      return send(res, r.ok ? 200 : 401, r.ok ? { ok: true, master: r.master } : { error: "PIN incorreto" });
     }
 
     // ----- admin da loja -----

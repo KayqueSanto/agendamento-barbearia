@@ -201,12 +201,35 @@ async function doBook() {
 }
 
 
-// ---------- lista do dia do barbeiro (sem PIN, atualiza sozinha) ----------
+// ---------- lista do dia do barbeiro (só com o PIN da loja, atualiza sozinha) ----------
+// O PIN da lista fica só na sessão da aba (sessionStorage): fechou a aba, pede de novo.
+// O PIN é conferido no servidor a cada chamada; o navegador nunca decide sozinho.
+function listPinKey() { return "blist_pin_" + state.shop.code; }
+function listPin() { return sessionStorage.getItem(listPinKey()) || ""; }
 function renderBarberList() {
-  const { barbers } = state.pub;
+  clearInterval(state._listTimer);
   const pane = $("#pane");
+  if (!listPin()) {
+    pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Só o barbeiro vê essa lista. Digite o PIN da loja — ou o PIN master do dono do app, que abre todas as lojas.</p>
+    <input id="lpin" type="password" inputmode="numeric" placeholder="PIN da loja">
+    <button id="lpin-enter">Entrar</button><p id="lmsg"></p>`;
+    const go = async () => {
+      const pin = $("#lpin").value.trim();
+      if (!pin) return;
+      try {
+        await api(`/api/shops/${state.shop.code}/barber/login`, { method: "POST", body: JSON.stringify({ pin }) });
+        sessionStorage.setItem(listPinKey(), pin);
+        renderBarberList();
+      } catch (e) { const m = $("#lmsg"); if (m) m.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    };
+    $("#lpin-enter").onclick = go;
+    $("#lpin").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    $("#lpin").focus();
+    return;
+  }
+  const { barbers } = state.pub;
   pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Escolha o barbeiro. Só aparece quem está marcado hoje. Quem cancelou ou reagendou para outro dia sai da lista. Atualiza sozinha a cada 10 minutos.</p>
-  <div class="row"><button class="secondary" onclick="enableSound()">🔔 Ativar som</button><button class="secondary" onclick="unlockSound().then(()=>{state._soundOn=true;playNotifySound();})">Testar som</button><button class="secondary" onclick="load();loadUpcoming()">Atualizar agora</button></div>
+  <div class="row"><button class="secondary" onclick="enableSound()">🔔 Ativar som</button><button class="secondary" onclick="unlockSound().then(()=>{state._soundOn=true;playNotifySound();})">Testar som</button><button class="secondary" id="blist-refresh">Atualizar agora</button><button class="secondary" id="blist-exit">Sair da lista</button></div>
   <label class="prof-label">Profissional</label><select id="blist-barber">${barbers.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
   <div id="blist"></div>
   <h3>Próximos agendamentos</h3><p class="muted">Quem vem nos próximos dias. Quando chega o dia, já está na Lista do dia.</p>
@@ -214,7 +237,7 @@ function renderBarberList() {
   const load = async () => {
     const id = $("#blist-barber")?.value; if (!id) return;
     try {
-      const d = await api(`/api/shops/${state.shop.code}/today?barberId=${id}`);
+      const d = await api(`/api/shops/${state.shop.code}/today?barberId=${id}&pin=${encodeURIComponent(listPin())}`);
       const box = $("#blist"); if (!box) return;
       const seen = state._listSeen || (state._listSeen = new Set());
       const fresh = d.bookings.filter((b) => !seen.has(b.id));
@@ -228,10 +251,15 @@ function renderBarberList() {
       box.innerHTML = d.bookings.length
         ? `<p class="muted">${esc(d.barber)}${d.barber_phone ? " • " + esc(d.barber_phone) : ""} — ${fmtDate(d.date)} • ${d.bookings.length} marcado(s)</p>` + d.bookings.map(b => `<div class="card${freshIds.has(b.id) ? " new-booking" : ""}"><b>${esc(b.start)} – ${esc(b.end)}</b> — ${esc(b.name)}<br><span class="muted">${esc(b.service)}</span></div>`).join("")
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(d.barber)}.</p>`;
-    } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    } catch (e) {
+      if (/PIN/i.test(e.message)) { sessionStorage.removeItem(listPinKey()); renderBarberList(); return; }
+      const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    }
   };
   pane.addEventListener("pointerdown", () => unlockSound(), { once: true });
   $("#blist-barber").onchange = () => { state._listSeen = new Set(); load(); loadUpcoming(); };
+  $("#blist-refresh").onclick = () => { load(); loadUpcoming(); };
+  $("#blist-exit").onclick = () => { sessionStorage.removeItem(listPinKey()); clearInterval(state._listTimer); renderBarberList(); };
   load(); loadUpcoming();
   clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") { load(); loadUpcoming(); } }, 600000);
 }
@@ -239,7 +267,7 @@ async function loadUpcoming() {
   const id = $("#blist-barber")?.value; if (!id) return;
   const box = $("#upcoming"); if (!box) return;
   try {
-    const d = await api(`/api/shops/${state.shop.code}/upcoming?barberId=${id}`);
+    const d = await api(`/api/shops/${state.shop.code}/upcoming?barberId=${id}&pin=${encodeURIComponent(listPin())}`);
     if (!d.bookings.length) { box.innerHTML = "<p class='muted'>Nenhum agendamento nos próximos dias.</p>"; return; }
     const byDate = {};
     d.bookings.forEach((b) => { (byDate[b.date] ||= []).push(b); });
@@ -247,7 +275,10 @@ async function loadUpcoming() {
       const wd = new Date(date + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "long" });
       return `<h3>${wd} — ${fmtDate(date)}</h3>` + byDate[date].map((b) => `<div class="card"><b>${esc(b.start)} – ${esc(b.end)}</b> — ${esc(b.name)}<br><span class="muted">${esc(b.service)}</span></div>`).join("");
     }).join("");
-  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  } catch (e) {
+    if (/PIN/i.test(e.message)) { sessionStorage.removeItem(listPinKey()); renderBarberList(); return; }
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
 }
 
 // ---------- meus horários ----------
