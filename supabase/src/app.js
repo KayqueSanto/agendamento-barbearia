@@ -169,9 +169,56 @@ function renderBook() {
     const b = document.createElement("button");
     b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
     b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
+    b.dataset.date = d;
     days.appendChild(b);
   }
   if (state.date) loadSlots();
+  filterDays();
+}
+// Dias sem horário livre nem aparecem: esconde os dias que já estão lotados/fechados
+function dayHasSlots(date, blocks, bookings) {
+  const service = state.service;
+  const d = new Date(date + "T12:00:00Z");
+  const wh = state.pub.hours.find((h) => h.weekday === d.getUTCDay());
+  if (!wh || wh.closed || !wh.open || !wh.close) return false;
+  if (date > addDays(todayISO(), barberLimit(state.barber))) return false;
+  const open = toMin(wh.open), close = toMin(wh.close);
+  const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
+  const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
+  const dur = service.duration;
+  const isToday = date === todayISO();
+  const barbers = state.barber ? state.pub.barbers.filter((b) => b.id === state.barber) : state.pub.barbers;
+  for (let start = open; start + dur <= close; start += 30) {
+    if (isToday && start <= nowMin() + 15) continue;
+    const end = start + dur;
+    if (lunchS !== null && start < lunchE && end > lunchS) continue;
+    for (const b of barbers) {
+      if (blockCovers(blocks, date, b.id)) continue;
+      if (bookings.some((x) => x.date === date && x.barber_id === b.id && x.start_min < end && x.end_min > start)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+async function filterDays() {
+  if (!state.service) return;
+  const btns = [...document.querySelectorAll("#days button")];
+  if (!btns.length) return;
+  try {
+    const [blocks, bookings] = await Promise.all([
+      q("blocks", (x) => x.select("barber_id,date,end_date").eq("shop_id", state.shop.id)),
+      q("bookings", (x) => x.select("barber_id,start_min,end_min,date").eq("shop_id", state.shop.id).eq("status", "confirmed").gte("date", todayISO()).lte("date", addDays(todayISO(), 13))),
+    ]);
+    let firstOk = null;
+    btns.forEach((btn) => {
+      const ok = dayHasSlots(btn.dataset.date, blocks, bookings);
+      if (ok && !firstOk) firstOk = btn.dataset.date;
+      if (!ok && btn.dataset.date !== state.date) btn.style.display = "none";
+    });
+    if (firstOk && !dayHasSlots(state.date, blocks, bookings)) {
+      state.date = firstOk; state.time = null; loadSlots();
+    }
+  } catch (e) { /* sem filtro: mostra todos os dias */ }
 }
 async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 // Um bloqueio cobre todo o período de date (início) até end_date (fim),
@@ -253,9 +300,15 @@ async function doBook() {
     const { error } = await sb.from("bookings").insert(row);
     if (error) throw new Error(error.message);
     await bumpStat(state.shop.id, todayISO(), "booked");
-    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${row.code} — ${fmtDate(date)} às ${toHHMM(start)} com ${esc(chosen.name)}.</span><br><span class="muted">Em 5 segundos você vai para Meus horários…</span>`;
+    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${row.code} — ${fmtDate(date)} às ${toHHMM(start)} com ${esc(chosen.name)}.</span><br><span class="muted">Você vai para Meus horários em <b id="cd">5</b> segundos…</span>`;
     state.time = null;
-    setTimeout(() => { state.tab = "meus"; renderShop(); loadMine(); }, 5000);
+    let n = 5;
+    const iv = setInterval(() => {
+      n--;
+      const el = document.getElementById("cd");
+      if (n <= 0) { clearInterval(iv); state.tab = "meus"; renderShop(); loadMine(); return; }
+      if (el) el.textContent = n;
+    }, 1000);
   } catch (e) { $("#msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 

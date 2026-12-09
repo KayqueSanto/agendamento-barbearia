@@ -89,9 +89,32 @@ function renderBook() {
     const b = document.createElement("button");
     b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
     b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
+    b.dataset.date = d;
     days.appendChild(b);
   }
   if (state.date) loadSlots();
+  filterDays();
+}
+// Dias sem horário livre nem aparecem: esconde os dias que já estão lotados/fechados
+async function filterDays() {
+  if (!state.service) return;
+  const btns = [...document.querySelectorAll("#days button")];
+  if (!btns.length) return;
+  const results = await Promise.all(btns.map(async (btn) => {
+    try {
+      const r = await api(`/api/shops/${state.shop.code}/availability?date=${btn.dataset.date}&serviceId=${state.service.id}${state.barber ? "&barberId=" + state.barber : ""}`);
+      return { date: btn.dataset.date, ok: !r.closed && !r.out_of_range && r.slots && r.slots.length > 0 };
+    } catch (e) { return { date: btn.dataset.date, ok: true }; }
+  }));
+  const firstOk = results.find((r) => r.ok);
+  results.forEach((r) => {
+    const btn = btns.find((x) => x.dataset.date === r.date);
+    if (btn && !r.ok && r.date !== state.date) btn.style.display = "none";
+  });
+  // se o dia selecionado não tem mais horário, pula para o primeiro dia com horário
+  if (firstOk && !results.find((r) => r.date === state.date && r.ok)) {
+    state.date = firstOk.date; state.time = null; loadSlots();
+  }
 }
 async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 async function loadSlots() {
@@ -125,9 +148,15 @@ async function doBook() {
   state.phone = phone;
   try {
     const { booking } = await api(`/api/shops/${state.shop.code}/bookings`, { method: "POST", body: JSON.stringify({ customerName: name, phone, serviceId: state.service.id, barberId: state._barber || state.barber || null, date: state.date, start: state.time }) });
-    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${booking.code} — ${fmtDate(booking.date)} às ${booking.start} com ${esc(booking.barber_name)}.</span><br><span class="muted">Em 5 segundos você vai para Meus horários…</span>`;
+    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${booking.code} — ${fmtDate(booking.date)} às ${booking.start} com ${esc(booking.barber_name)}.</span><br><span class="muted">Você vai para Meus horários em <b id="cd">5</b> segundos…</span>`;
     state.time = null;
-    setTimeout(() => { state.tab = "meus"; renderShop(); loadMine(); }, 5000);
+    let n = 5;
+    const iv = setInterval(() => {
+      n--;
+      const el = document.getElementById("cd");
+      if (n <= 0) { clearInterval(iv); state.tab = "meus"; renderShop(); loadMine(); return; }
+      if (el) el.textContent = n;
+    }, 1000);
   } catch (e) { $("#msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 
