@@ -422,11 +422,22 @@ const server = http.createServer(async (req, res) => {
           .run(b.name || shop.name, b.tagline ?? shop.tagline, b.address ?? shop.address, b.whatsapp ?? shop.whatsapp, b.instagram ?? shop.instagram, b.max_days_ahead || shop.max_days_ahead, shop.id);
         return send(res, 200, { ok: true });
       }
-      if (kind === "bookings") { // marcação manual do admin
+      if (kind === "bookings") { // marcação manual do admin — segue as mesmas regras do agendamento
         const service = db.prepare("SELECT * FROM services WHERE id=? AND shop_id=?").get(b.serviceId, shop.id);
         const barber = db.prepare("SELECT * FROM barbers WHERE id=? AND shop_id=?").get(b.barberId, shop.id);
         if (!service || !barber) return send(res, 400, { error: "Serviço ou barbeiro inválido" });
         const start = toMin(b.start), end = start + service.duration;
+        if (!b.date || b.date < todayISO()) return send(res, 400, { error: "Data no passado" });
+        if (b.date === todayISO() && start <= nowMin() + 15) return send(res, 400, { error: "Esse horário de hoje já passou" });
+        const maxDays = barber.max_days_ahead ?? shop.max_days_ahead ?? 30;
+        if (b.date > addDays(todayISO(), maxDays)) return send(res, 400, { error: "Fora do prazo de agendamento desse barbeiro" });
+        const wd = new Date(b.date + "T12:00:00Z").getUTCDay();
+        const wh = db.prepare("SELECT * FROM working_hours WHERE shop_id=? AND weekday=?").get(shop.id, wd);
+        if (!wh || wh.closed || !wh.open || !wh.close) return send(res, 400, { error: "Loja fechada nesse dia" });
+        if (start < toMin(wh.open) || end > toMin(wh.close)) return send(res, 400, { error: "Fora do horário de funcionamento" });
+        if (wh.lunch_start && wh.lunch_end && start < toMin(wh.lunch_end) && end > toMin(wh.lunch_start)) return send(res, 400, { error: "Horário de almoço" });
+        const blocked = db.prepare("SELECT 1 FROM blocks WHERE shop_id=? AND date <= ? AND COALESCE(end_date, date) >= ? AND (barber_id IS NULL OR barber_id=?)").get(shop.id, b.date, b.date, barber.id);
+        if (blocked) return send(res, 400, { error: "Barbeiro bloqueado nesse dia" });
         const clash = db.prepare(`SELECT 1 FROM bookings WHERE shop_id=? AND barber_id=? AND date=? AND status='confirmed' AND start_min < ? AND end_min > ?`).get(shop.id, barber.id, b.date, end, start);
         if (clash && !b.force) return send(res, 409, { error: "Esse horário já está ocupado" });
         const id = randomUUID();
