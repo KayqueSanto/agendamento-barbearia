@@ -28,6 +28,15 @@ function toast(msg) {
   setTimeout(() => el.remove(), 3000);
 }
 function scrollToStep(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+// Status exibido: antes do horário mostra "Aguardando"; quando dá o horário do corte, vira "Confirmado" sozinho
+function statusLabel(b) {
+  if (b.status === "cancelled") return "Cancelado";
+  if (b.status === "completed") return "Concluído";
+  if (b.status === "no_show") return "Falta";
+  const start = new Date(b.date + "T" + b.start + ":00");
+  return new Date() >= start ? "Confirmado" : "Aguardando";
+}
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -83,38 +92,35 @@ function renderBook() {
   ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook();scrollToStep('step-day')">${esc(b.name)}</span>`).join("")}</div>
   <h2>Dia</h2><div id="step-day"><div id="days"></div></div><div id="step-slots"><div id="slots"></div></div><div id="step-form"><div id="form"></div></div>`;
   const days = $("#days");
-  for (let i = 0; i < 14; i++) {
-    const d = addDays(todayISO(), i);
+  days.innerHTML = "<p class='muted'>Buscando dias com horário…</p>";
+  buildDays();
+}
+// Dias sem horário livre nem aparecem: os botões só são criados depois de checar
+// a disponibilidade, então o dia de hoje nunca pisca na tela para depois sumir
+async function buildDays() {
+  if (!state.service) return;
+  const days = $("#days"); if (!days) return;
+  const dates = Array.from({ length: 14 }, (_, i) => addDays(todayISO(), i));
+  const results = await Promise.all(dates.map(async (d) => {
+    try {
+      const r = await api(`/api/shops/${state.shop.code}/availability?date=${d}&serviceId=${state.service.id}${state.barber ? "&barberId=" + state.barber : ""}`);
+      return { date: d, ok: !r.closed && !r.out_of_range && r.slots && r.slots.length > 0 };
+    } catch (e) { return { date: d, ok: true }; }
+  }));
+  if (!document.body.contains(days)) return;
+  days.innerHTML = "";
+  const firstOk = results.find((r) => r.ok);
+  if (firstOk && !results.find((r) => r.date === state.date && r.ok)) { state.date = firstOk.date; state.time = null; }
+  results.filter((r) => r.ok).forEach((r) => {
+    const d = r.date;
     const wd = new Date(d + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "short" });
     const b = document.createElement("button");
     b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
     b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
     b.dataset.date = d;
     days.appendChild(b);
-  }
-  if (state.date) loadSlots();
-  filterDays();
-}
-// Dias sem horário livre nem aparecem: esconde os dias que já estão lotados/fechados
-async function filterDays() {
-  if (!state.service) return;
-  const btns = [...document.querySelectorAll("#days button")];
-  if (!btns.length) return;
-  const results = await Promise.all(btns.map(async (btn) => {
-    try {
-      const r = await api(`/api/shops/${state.shop.code}/availability?date=${btn.dataset.date}&serviceId=${state.service.id}${state.barber ? "&barberId=" + state.barber : ""}`);
-      return { date: btn.dataset.date, ok: !r.closed && !r.out_of_range && r.slots && r.slots.length > 0 };
-    } catch (e) { return { date: btn.dataset.date, ok: true }; }
-  }));
-  const firstOk = results.find((r) => r.ok);
-  results.forEach((r) => {
-    const btn = btns.find((x) => x.dataset.date === r.date);
-    if (btn && !r.ok) btn.style.display = "none";
   });
-  // se o dia selecionado não tem mais horário, já abre no primeiro dia com horário
-  if (firstOk && !results.find((r) => r.date === state.date && r.ok)) {
-    state.date = firstOk.date; state.time = null; renderBook();
-  }
+  if (state.date) loadSlots();
 }
 async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 async function loadSlots() {
@@ -269,7 +275,7 @@ async function loadAdmin(filterBarber = "") {
     p.innerHTML = `<label>Filtrar por barbeiro (só o que tem marcado para ele)</label>
     <select onchange="loadAdmin(this.value)"><option value="">Todos</option>${a.barbers.map((b) => `<option value="${b.id}" ${filterBarber === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
     <table class="agenda-table"><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Status</th></tr>
-    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${b.status}</td></tr>`).join("")}</table>
+    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${statusLabel(b)}</td></tr>`).join("")}</table>
     <h3>Marcar manualmente</h3><div class="grid">
     <input id="mdate" type="date" value="${todayISO()}"><input id="mstart" placeholder="HH:MM" value="10:00">
     <input id="mname" placeholder="Nome do cliente"><input id="mphone2" placeholder="WhatsApp"></div>
