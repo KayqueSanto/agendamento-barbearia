@@ -81,3 +81,7 @@ footer a{color:#facc15;cursor:pointer}
   .agenda-table td.agenda-actions::before { content: ""; }
   .agenda-table td.agenda-actions button { margin: 6px 6px 0 0; padding: 8px 12px; font-size: 14px; }
 }
+
+/* Logo do app ao lado do título */
+.logo { width: 36px; height: 36px; vertical-align: middle; margin-right: 10px; border-radius: 50%; }
+h1 .logo { width: 40px; height: 40px; }
