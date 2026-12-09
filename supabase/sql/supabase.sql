@@ -141,6 +141,12 @@ create index if not exists idx_barbers_shop on barbers (shop_id, ord);
 create index if not exists idx_blocks_shop_date on blocks (shop_id, date);
 create index if not exists idx_blocks_shop_end_date on blocks (shop_id, end_date);
 
+-- Permissões: sem GRANT o anon não consegue nem ler as tabelas
+-- (o erro era "permission denied for table shops"). As políticas RLS
+-- acima liberam o acesso; o GRANT abaixo dá o privilégio no nível da tabela.
+grant select, insert, update, delete on all tables in schema public to anon;
+grant usage, select on all sequences in schema public to anon;
+
 -- RLS ligado em todas as tabelas + políticas permissivas (anon).
 -- Ver o aviso de segurança no topo deste arquivo.
 alter table platform enable row level security;
