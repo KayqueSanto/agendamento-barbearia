@@ -70,3 +70,14 @@ footer a{color:#facc15;cursor:pointer}
   .slot-cols { grid-template-columns: 1fr; }
   .modal-card { padding: 20px 16px; }
 }
+
+/* Agenda do admin no celular: cada agendamento vira um cartão */
+@media (max-width: 640px) {
+  .agenda-table, .agenda-table tbody, .agenda-table tr, .agenda-table td { display: block; width: 100%; box-sizing: border-box; }
+  .agenda-table tr:first-child { display: none; }
+  .agenda-table tr { background: #1a1a1a; border: 1px solid #333; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .agenda-table td { border: none; padding: 3px 0; font-size: 15px; }
+  .agenda-table td::before { content: attr(data-label) ": "; font-weight: 700; color: #f59e0b; }
+  .agenda-table td.agenda-actions::before { content: ""; }
+  .agenda-table td.agenda-actions button { margin: 6px 6px 0 0; padding: 8px 12px; font-size: 14px; }
+}
