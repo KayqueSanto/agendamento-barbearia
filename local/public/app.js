@@ -125,8 +125,9 @@ async function doBook() {
   state.phone = phone;
   try {
     const { booking } = await api(`/api/shops/${state.shop.code}/bookings`, { method: "POST", body: JSON.stringify({ customerName: name, phone, serviceId: state.service.id, barberId: state._barber || state.barber || null, date: state.date, start: state.time }) });
-    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${booking.code} — ${fmtDate(booking.date)} às ${booking.start} com ${esc(booking.barber_name)}.</span>`;
+    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${booking.code} — ${fmtDate(booking.date)} às ${booking.start} com ${esc(booking.barber_name)}.</span><br><span class="muted">Em 5 segundos você vai para Meus horários…</span>`;
     state.time = null;
+    setTimeout(() => { state.tab = "meus"; renderShop(); loadMine(); }, 5000);
   } catch (e) { $("#msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 
