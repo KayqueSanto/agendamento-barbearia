@@ -129,6 +129,8 @@ function barberLimit(barberId) {
 
 function renderBook() {
   const { services, barbers } = state.pub;
+  if (!state.service && services.length) state.service = services[0];
+  if (!state.date) state.date = todayISO();
   const pane = $("#pane");
   pane.innerHTML = `<h2>Serviço</h2><div>${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
   <h2>Barbeiro</h2><div><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook()">Sem preferência</span>
