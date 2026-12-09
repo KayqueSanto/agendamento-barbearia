@@ -79,7 +79,13 @@ async function loadSlots() {
     if (closed) { box.innerHTML = "<p class='muted'>Fechado nesse dia.</p>"; return; }
     if (out_of_range) { box.innerHTML = "<p class='muted'>Fora do prazo de agendamento desta loja.</p>"; return; }
     if (!slots.length) { box.innerHTML = "<p class='muted'>Sem horários livres nesse dia.</p>"; return; }
-    box.innerHTML = "<h2>Horário</h2>" + slots.map((s) => `<span class="pill free ${state.time === s.start && state._barber === s.barber_id ? "sel" : ""}" onclick="pickSlot('${s.start}','${s.barber_id}','${esc(s.barber_name)}')">${s.start} — ${esc(s.barber_name)}</span>`).join("");
+    if (!state.barber) {
+      const byBarber = {};
+      slots.forEach((s) => { (byBarber[s.barber_id] ||= { name: s.barber_name, slots: [] }).slots.push(s); });
+      box.innerHTML = "<h2>Horário</h2><div class=\"slot-cols\">" + Object.values(byBarber).map((g) => `<div class="slot-col"><h3>${esc(g.name)}</h3>` + g.slots.map((s) => `<span class="pill free ${state.time === s.start && state._barber === s.barber_id ? "sel" : ""}" onclick="pickSlot('${s.start}','${s.barber_id}','${esc(s.barber_name)}')">${s.start}</span>`).join("") + "</div>").join("") + "</div>";
+    } else {
+      box.innerHTML = "<h2>Horário</h2>" + slots.map((s) => `<span class="pill free ${state.time === s.start && state._barber === s.barber_id ? "sel" : ""}" onclick="pickSlot('${s.start}','${s.barber_id}','${esc(s.barber_name)}')">${s.start} — ${esc(s.barber_name)}</span>`).join("");
+    }
     renderForm();
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
