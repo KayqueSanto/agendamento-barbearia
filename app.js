@@ -31,6 +31,15 @@ function toast(msg) {
   setTimeout(() => el.remove(), 3000);
 }
 function scrollToStep(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+// Status exibido: antes do horário mostra "Aguardando"; quando dá o horário do corte, vira "Confirmado" sozinho
+function statusLabel(b) {
+  if (b.status === "cancelled") return "Cancelado";
+  if (b.status === "completed") return "Concluído";
+  if (b.status === "no_show") return "Falta";
+  const start = new Date(b.date + "T" + b.start + ":00");
+  return new Date() >= start ? "Confirmado" : "Aguardando";
+}
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Data local (não UTC): o fuso da loja é America/Sao_Paulo.
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -162,18 +171,35 @@ function renderBook() {
   ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook();scrollToStep('step-day')">${esc(b.name)}</span>`).join("")}</div>
   <h2>Dia</h2><div id="step-day"><div id="days"></div></div><div id="step-slots"><div id="slots"></div></div><div id="step-form"><div id="form"></div></div>`;
   const days = $("#days");
-  const maxDays = barberLimit(state.barber);
-  for (let i = 0; i < Math.min(14, maxDays + 1); i++) {
-    const d = addDays(todayISO(), i);
-    const wd = new Date(d + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "short" });
-    const b = document.createElement("button");
-    b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
-    b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
-    b.dataset.date = d;
-    days.appendChild(b);
-  }
-  if (state.date) loadSlots();
-  filterDays();
+  days.innerHTML = "<p class='muted'>Buscando dias com horário…</p>";
+  buildDays();
+}
+// Dias sem horário livre nem aparecem: os botões só são criados depois de checar
+// a disponibilidade, então o dia de hoje nunca pisca na tela para depois sumir
+async function buildDays() {
+  if (!state.service) return;
+  const days = $("#days"); if (!days) return;
+  try {
+    const [blocks, bookings] = await Promise.all([
+      q("blocks", (x) => x.select("barber_id,date,end_date").eq("shop_id", state.shop.id)),
+      q("bookings", (x) => x.select("barber_id,start_min,end_min,date").eq("shop_id", state.shop.id).eq("status", "confirmed").gte("date", todayISO()).lte("date", addDays(todayISO(), 13))),
+    ]);
+    if (!document.body.contains(days)) return;
+    days.innerHTML = "";
+    const maxDays = barberLimit(state.barber);
+    const dates = Array.from({ length: Math.min(14, maxDays + 1) }, (_, i) => addDays(todayISO(), i));
+    const okDates = dates.filter((d) => dayHasSlots(d, blocks, bookings));
+    if (okDates.length && !okDates.includes(state.date)) { state.date = okDates[0]; state.time = null; }
+    okDates.forEach((d) => {
+      const wd = new Date(d + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "short" });
+      const b = document.createElement("button");
+      b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
+      b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
+      b.dataset.date = d;
+      days.appendChild(b);
+    });
+    if (state.date) loadSlots();
+  } catch (e) { /* sem filtro: mostra todos os dias */ }
 }
 // Dias sem horário livre nem aparecem: esconde os dias que já estão lotados/fechados
 function dayHasSlots(date, blocks, bookings) {
@@ -199,26 +225,6 @@ function dayHasSlots(date, blocks, bookings) {
     }
   }
   return false;
-}
-async function filterDays() {
-  if (!state.service) return;
-  const btns = [...document.querySelectorAll("#days button")];
-  if (!btns.length) return;
-  try {
-    const [blocks, bookings] = await Promise.all([
-      q("blocks", (x) => x.select("barber_id,date,end_date").eq("shop_id", state.shop.id)),
-      q("bookings", (x) => x.select("barber_id,start_min,end_min,date").eq("shop_id", state.shop.id).eq("status", "confirmed").gte("date", todayISO()).lte("date", addDays(todayISO(), 13))),
-    ]);
-    let firstOk = null;
-    btns.forEach((btn) => {
-      const ok = dayHasSlots(btn.dataset.date, blocks, bookings);
-      if (ok && !firstOk) firstOk = btn.dataset.date;
-      if (!ok) btn.style.display = "none";
-    });
-    if (firstOk && !dayHasSlots(state.date, blocks, bookings)) {
-      state.date = firstOk; state.time = null; renderBook();
-    }
-  } catch (e) { /* sem filtro: mostra todos os dias */ }
 }
 async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 // Um bloqueio cobre todo o período de date (início) até end_date (fim),
@@ -474,7 +480,7 @@ async function loadAdmin(filterBarber = "") {
     p.innerHTML = `<label>Filtrar por barbeiro (só o que tem marcado para ele)</label>
     <select onchange="loadAdmin(this.value)"><option value="">Todos</option>${a.barbers.map((b) => `<option value="${b.id}" ${filterBarber === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
     <table class="agenda-table"><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Status</th></tr>
-    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${b.status}</td></tr>`).join("")}</table>
+    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${statusLabel(b)}</td></tr>`).join("")}</table>
     <h3>Marcar manualmente</h3><div class="grid">
     <input id="mdate" type="date" value="${todayISO()}"><input id="mstart" placeholder="HH:MM" value="10:00">
     <input id="mname" placeholder="Nome do cliente"><input id="mphone2" placeholder="WhatsApp"></div>
