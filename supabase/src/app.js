@@ -213,10 +213,10 @@ async function filterDays() {
     btns.forEach((btn) => {
       const ok = dayHasSlots(btn.dataset.date, blocks, bookings);
       if (ok && !firstOk) firstOk = btn.dataset.date;
-      if (!ok && btn.dataset.date !== state.date) btn.style.display = "none";
+      if (!ok) btn.style.display = "none";
     });
     if (firstOk && !dayHasSlots(state.date, blocks, bookings)) {
-      state.date = firstOk; state.time = null; loadSlots();
+      state.date = firstOk; state.time = null; renderBook();
     }
   } catch (e) { /* sem filtro: mostra todos os dias */ }
 }

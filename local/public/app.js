@@ -109,11 +109,11 @@ async function filterDays() {
   const firstOk = results.find((r) => r.ok);
   results.forEach((r) => {
     const btn = btns.find((x) => x.dataset.date === r.date);
-    if (btn && !r.ok && r.date !== state.date) btn.style.display = "none";
+    if (btn && !r.ok) btn.style.display = "none";
   });
-  // se o dia selecionado não tem mais horário, pula para o primeiro dia com horário
+  // se o dia selecionado não tem mais horário, já abre no primeiro dia com horário
   if (firstOk && !results.find((r) => r.date === state.date && r.ok)) {
-    state.date = firstOk.date; state.time = null; loadSlots();
+    state.date = firstOk.date; state.time = null; renderBook();
   }
 }
 async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }

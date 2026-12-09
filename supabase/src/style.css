@@ -59,3 +59,14 @@ footer a{color:#facc15;cursor:pointer}
 .modal-card .row{display:flex;gap:10px;justify-content:center}
 .modal-card .row button{flex:1}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#f59e0b;color:#111;font-weight:700;padding:12px 20px;border-radius:999px;z-index:100;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+
+/* Admin responsivo no celular */
+@media (max-width: 640px) {
+  .tabs { flex-wrap: wrap; }
+  .tabs button { flex: 1 1 30%; font-size: 14px; padding: 10px 6px; }
+  .card { padding: 12px; }
+  input, select, textarea { max-width: 100%; }
+  .row { flex-wrap: wrap; }
+  .slot-cols { grid-template-columns: 1fr; }
+  .modal-card { padding: 20px 16px; }
+}
