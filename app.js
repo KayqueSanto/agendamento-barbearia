@@ -602,7 +602,15 @@ async function manualBook() {
     const barber = state.admin.barbers.find((b) => b.id === $("#mbar").value);
     if (!service || !barber) throw new Error("Serviço ou barbeiro inválido");
     const date = $("#mdate").value, start = toMin($("#mstart").value), end = start + service.duration;
+    if (!date || date < todayISO()) throw new Error("Data no passado.");
     if (date === todayISO() && start <= nowMin() + 15) throw new Error("Esse horário de hoje já passou.");
+    if (date > addDays(todayISO(), barberLimit(barber.id))) throw new Error("Fora do prazo de agendamento desse barbeiro.");
+    const wh = state.pub.hours.find((h) => h.weekday === new Date(date + "T12:00:00Z").getUTCDay());
+    if (!wh || wh.closed || !wh.open || !wh.close) throw new Error("Loja fechada nesse dia.");
+    if (start < toMin(wh.open) || end > toMin(wh.close)) throw new Error("Fora do horário de funcionamento.");
+    if (wh.lunch_start && wh.lunch_end && start < toMin(wh.lunch_end) && end > toMin(wh.lunch_start)) throw new Error("Horário de almoço.");
+    const blocks = await q("blocks", (x) => x.select("barber_id,date,end_date").eq("shop_id", state.shop.id));
+    if (blockCovers(blocks, date, barber.id)) throw new Error("Barbeiro bloqueado nesse dia.");
     const clash = await q("bookings", (t) => t.select("id").eq("shop_id", state.shop.id).eq("barber_id", barber.id).eq("date", date).eq("status", "confirmed").lt("start_min", end).gt("end_min", start));
     if (clash.length) throw new Error("Esse horário já está ocupado");
     const row = { id: uid(), shop_id: state.shop.id, code: genCode(), customer_name: $("#mname").value, phone: String($("#mphone2").value || "").replace(/\D/g, ""), service_id: service.id, service_name: service.name, service_price: service.price, barber_id: barber.id, barber_name: barber.name, date, start_min: start, end_min: end, status: "confirmed", created_at: new Date().toISOString() };
