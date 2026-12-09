@@ -26,6 +26,8 @@ create table if not exists shops (
   tagline text default '',
   address text default '',
   whatsapp text default '',
+  whatsapp_token text default '',
+  whatsapp_phone_id text default '',
   instagram text default '',
   timezone text default 'America/Sao_Paulo',
   admin_pin_hash text not null,
@@ -33,6 +35,12 @@ create table if not exists shops (
   max_days_ahead integer not null default 30,
   created_at timestamptz not null default now()
 );
+
+-- WhatsApp automático do barbeiro (API do WhatsApp Business): token e ID do número
+do $$ begin
+  alter table shops add column if not exists whatsapp_token text default '';
+  alter table shops add column if not exists whatsapp_phone_id text default '';
+exception when duplicate_column then null; end $$;
 
 create table if not exists services (
   id uuid primary key default gen_random_uuid(),

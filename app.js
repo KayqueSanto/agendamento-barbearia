@@ -40,6 +40,48 @@ function statusLabel(b) {
   const start = new Date(b.date + "T" + b.start + ":00");
   return new Date() >= start ? "Confirmado" : "Aguardando";
 }
+
+// Som de notificação (dois bipes) quando entra um agendamento novo na Lista do dia
+function playNotifySound() {
+  try {
+    const ctx = window._audioCtx || (window._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === "suspended") ctx.resume();
+    [880, 1174].forEach((freq, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = freq;
+      const t0 = ctx.currentTime + i * 0.18;
+      g.gain.setValueAtTime(0.15, t0);
+      o.start(t0); o.stop(t0 + 0.15);
+    });
+  } catch (e) { /* sem som nesse navegador */ }
+}
+
+// Aviso de WhatsApp para o barbeiro (API do WhatsApp Business, via modelo "agendamento_novo").
+// O token e o ID do número são configurados na aba Loja do admin.
+async function notifyBarberWhatsApp(barber, customerName, serviceName, date, start) {
+  try {
+    const token = (state.shop.whatsapp_token || "").trim();
+    const phoneId = (state.shop.whatsapp_phone_id || "").trim();
+    const to = (barber?.phone || "").replace(/\D/g, "");
+    if (!token || !phoneId || !to) return;
+    const phone = to.startsWith("55") ? to : "55" + to;
+    await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp", to: phone, type: "template",
+        template: { name: "agendamento_novo", language: { code: "pt_BR" },
+          components: [{ type: "body", parameters: [
+            { type: "text", text: customerName },
+            { type: "text", text: serviceName },
+            { type: "text", text: fmtDate(date) },
+            { type: "text", text: start },
+          ] }] },
+      }),
+    });
+  } catch (e) { console.warn("WhatsApp do barbeiro não enviado:", e); }
+}
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Data local (não UTC): o fuso da loja é America/Sao_Paulo.
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -306,6 +348,7 @@ async function doBook() {
     const { error } = await sb.from("bookings").insert(row);
     if (error) throw new Error(error.message);
     await bumpStat(state.shop.id, todayISO(), "booked");
+    notifyBarberWhatsApp(chosen, name, service.name, date, toHHMM(start));
     $("#msg").innerHTML = `<span class="ok">Marcado! Código ${row.code} — ${fmtDate(date)} às ${toHHMM(start)} com ${esc(chosen.name)}.</span><br><span class="muted">Você vai para Meus horários em <b id="cd">5</b> segundos…</span>`;
     state.time = null;
     let n = 5;
@@ -324,23 +367,48 @@ function renderBarberList() {
   const pane = $("#pane");
   pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Escolha o barbeiro. Só aparece quem está marcado hoje. Quem cancelou ou reagendou para outro dia sai da lista. Atualiza sozinha a cada 30 segundos.</p>
   <label>Barbeiro</label><select id="blist-barber">${barbers.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
-  <div id="blist"></div>`;
+  <div id="blist"></div>
+  <h3>Próximos agendamentos</h3><p class="muted">Quem vem nos próximos dias. Quando chega o dia, já está na Lista do dia.</p>
+  <div id="upcoming"></div>`;
   const load = async () => {
     const id = $("#blist-barber")?.value; if (!id) return;
     try {
-      const rows = await q("bookings", (t) => t.select("customer_name,service_name,start_min,end_min").eq("shop_id", state.shop.id).eq("barber_id", id).eq("date", todayISO()).eq("status", "confirmed").order("start_min"));
+      const rows = await q("bookings", (t) => t.select("id,customer_name,service_name,start_min,end_min").eq("shop_id", state.shop.id).eq("barber_id", id).eq("date", todayISO()).eq("status", "confirmed").order("start_min"));
       const box = $("#blist"); if (!box) return;
       const barber = barbers.find((b) => b.id === id);
       const bphone = (barber?.phone || "").trim();
       const phoneLine = bphone ? `<br><span class="muted">WhatsApp do barbeiro: ${esc(bphone)}</span>` : "";
+      const seen = state._listSeen || (state._listSeen = new Set());
+      const fresh = rows.filter((b) => !seen.has(b.id));
+      if (seen.size && fresh.length) {
+        playNotifySound();
+        box.insertAdjacentHTML("beforebegin", `<div class="notify-banner">🔔 Novo agendamento: ${esc(fresh[0].customer_name)} às ${esc(toHHMM(fresh[0].start_min))} — ${esc(fresh[0].service_name)}</div>`);
+        setTimeout(() => document.querySelector(".notify-banner")?.remove(), 8000);
+      }
+      rows.forEach((b) => seen.add(b.id));
+      const freshIds = new Set(fresh.map((b) => b.id));
       box.innerHTML = rows.length
-        ? `<p class="muted">${esc(barber?.name || "")} — ${fmtDate(todayISO())} • ${rows.length} marcado(s)${phoneLine}</p>` + rows.map(b => `<div class="card"><b>${esc(toHHMM(b.start_min))} – ${esc(toHHMM(b.end_min))}</b> — ${esc(b.customer_name)}<br><span class="muted">${esc(b.service_name)}</span></div>`).join("")
+        ? `<p class="muted">${esc(barber?.name || "")} — ${fmtDate(todayISO())} • ${rows.length} marcado(s)${phoneLine}</p>` + rows.map(b => `<div class="card${freshIds.has(b.id) ? " new-booking" : ""}"><b>${esc(toHHMM(b.start_min))} – ${esc(toHHMM(b.end_min))}</b> — ${esc(b.customer_name)}<br><span class="muted">${esc(b.service_name)}</span></div>`).join("")
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(barber?.name || "")}.${phoneLine}</p>`;
     } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $("#blist-barber").onchange = load;
-  load();
-  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") load(); }, 30000);
+  $("#blist-barber").onchange = () => { state._listSeen = new Set(); load(); loadUpcoming(); };
+  load(); loadUpcoming();
+  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") { load(); loadUpcoming(); } }, 30000);
+}
+async function loadUpcoming() {
+  const id = $("#blist-barber")?.value; if (!id) return;
+  const box = $("#upcoming"); if (!box) return;
+  try {
+    const rows = await q("bookings", (x) => x.select("id,customer_name,service_name,start_min,end_min,date").eq("shop_id", state.shop.id).eq("barber_id", id).eq("status", "confirmed").gt("date", todayISO()).order("date").order("start_min").limit(60));
+    if (!rows.length) { box.innerHTML = "<p class='muted'>Nenhum agendamento nos próximos dias.</p>"; return; }
+    const byDate = {};
+    rows.forEach((b) => { (byDate[b.date] ||= []).push(b); });
+    box.innerHTML = Object.keys(byDate).sort().map((date) => {
+      const wd = new Date(date + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "long" });
+      return `<h3>${wd} — ${fmtDate(date)}</h3>` + byDate[date].map((b) => `<div class="card"><b>${esc(toHHMM(b.start_min))} – ${esc(toHHMM(b.end_min))}</b> — ${esc(b.customer_name)}<br><span class="muted">${esc(b.service_name)}</span></div>`).join("");
+    }).join("");
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
 // ---------- meus horários ----------
@@ -524,6 +592,9 @@ async function loadAdmin(filterBarber = "") {
     p.innerHTML = `<label>Nome da loja</label><input id="lname" value="${esc(s.name)}">
     <label>WhatsApp</label><input id="lwa" value="${esc(s.whatsapp || "")}">
     <label>Dias de antecedência para agendar</label><input id="lmax" type="number" value="${s.max_days_ahead}">
+    <h3>Aviso de WhatsApp para o barbeiro</h3><p class="muted">Quando alguém marca, o barbeiro recebe a mensagem no WhatsApp dele. Preencha com os dados da API do WhatsApp Business.</p>
+    <label>Token da API do WhatsApp</label><input id="lwat" type="password" placeholder="Token de acesso" value="${esc(s.whatsapp_token || "")}">
+    <label>ID do número do WhatsApp</label><input id="lwap" placeholder="ID do número (phone number ID)" value="${esc(s.whatsapp_phone_id || "")}">
     <button onclick="saveSettings()">Salvar dados da loja</button>
     <h3>Trocar PIN do admin</h3><p class="muted">Exige o PIN atual. O dono do app não vê nem redefine esse PIN — só o PIN master abre o painel.</p>
     <input id="pcurr" type="password" placeholder="PIN atual"><input id="pnew" type="password" placeholder="Novo PIN"><input id="pconf" type="password" placeholder="Confirmar novo PIN">
@@ -582,7 +653,8 @@ async function addBlock() {
   loadAdmin();
 }
 async function saveSettings() {
-  const { error } = await sb.from("shops").update({ name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value) }).eq("id", state.shop.id);
+  const { error } = await sb.from("shops").update({ name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value), whatsapp_token: $("#lwat").value, whatsapp_phone_id: $("#lwap").value }).eq("id", state.shop.id);
+  if (!error) { state.shop.whatsapp_token = $("#lwat").value; state.shop.whatsapp_phone_id = $("#lwap").value; }
   if (error) { toast(error.message); return; }
   toast("Salvo");
 }
@@ -617,6 +689,7 @@ async function manualBook() {
     const { error } = await sb.from("bookings").insert(row);
     if (error) throw new Error(error.message);
     await bumpStat(state.shop.id, todayISO(), "booked");
+    notifyBarberWhatsApp(barber, $("#mname").value, service.name, date, $("#mstart").value);
     $("#mmsg").innerHTML = "<span class='ok'>Marcado.</span>"; loadAdmin();
   } catch (e) { $("#mmsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
