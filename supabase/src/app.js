@@ -10,6 +10,27 @@ const app = $("#app");
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = { shop: null, pub: null, service: null, barber: null, date: null, time: null, phone: "", adminPin: "", ownerPin: "", ownerLogged: false, admin: null, tab: "agendar", adminTab: "agenda" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Modal bonito (substitui confirm) e aviso (substitui alert)
+function confirmDlg(msg, okLabel = "Confirmar") {
+  return new Promise((resolve) => {
+    const ov = document.createElement("div");
+    ov.className = "modal-overlay";
+    ov.innerHTML = `<div class="modal-card"><p>${esc(msg)}</p><div class="row"><button class="secondary" id="mCancel">Cancelar</button><button id="mOk">${esc(okLabel)}</button></div></div>`;
+    ov.querySelector("#mCancel").onclick = () => { ov.remove(); resolve(false); };
+    ov.querySelector("#mOk").onclick = () => { ov.remove(); resolve(true); };
+    ov.onclick = (e) => { if (e.target === ov) { ov.remove(); resolve(false); } };
+    document.body.appendChild(ov);
+  });
+}
+function toast(msg) {
+  document.querySelectorAll(".toast").forEach((el) => el.remove());
+  const el = document.createElement("div");
+  el.className = "toast"; el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+function scrollToStep(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Data local (não UTC): o fuso da loja é America/Sao_Paulo.
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -136,10 +157,10 @@ function renderBook() {
   if (!state.service && services.length) state.service = services[0];
   if (!state.date) state.date = todayISO();
   const pane = $("#pane");
-  pane.innerHTML = `<h2>Serviço</h2><div>${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
-  <h2>Barbeiro</h2><div><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook()">Sem preferência</span>
-  ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook()">${esc(b.name)}</span>`).join("")}</div>
-  <h2>Dia</h2><div id="days"></div><div id="slots"></div><div id="form"></div>`;
+  pane.innerHTML = `<h2>Serviço</h2><div id="step-service">${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
+  <h2>Barbeiro</h2><div id="step-barber"><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook();scrollToStep('step-day')">Sem preferência</span>
+  ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook();scrollToStep('step-day')">${esc(b.name)}</span>`).join("")}</div>
+  <h2>Dia</h2><div id="step-day"><div id="days"></div></div><div id="step-slots"><div id="slots"></div></div><div id="step-form"><div id="form"></div></div>`;
   const days = $("#days");
   const maxDays = barberLimit(state.barber);
   for (let i = 0; i < Math.min(14, maxDays + 1); i++) {
@@ -147,12 +168,12 @@ function renderBook() {
     const wd = new Date(d + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "short" });
     const b = document.createElement("button");
     b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
-    b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); };
+    b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
     days.appendChild(b);
   }
   if (state.date) loadSlots();
 }
-async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); if (state.date) loadSlots(); }
+async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 // Um bloqueio cobre todo o período de date (início) até end_date (fim),
 // igual à versão local (date <= dia <= COALESCE(end_date, date)).
 // Bloqueios antigos sem end_date valem só o dia de início.
@@ -201,7 +222,7 @@ async function loadSlots() {
     renderForm();
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
-function pickSlot(start, barberId, barberName) { state.time = start; state._barber = barberId; state._barberName = barberName; loadSlots(); renderForm(); }
+function pickSlot(start, barberId, barberName) { state.time = start; state._barber = barberId; state._barberName = barberName; loadSlots(); renderForm(); scrollToStep("step-form"); }
 function renderForm() {
   const f = $("#form"); if (!f || !state.time) return;
   f.innerHTML = `<h2>Seus dados</h2><label>Nome</label><input id="cname" placeholder="Seu nome">
@@ -282,9 +303,9 @@ async function loadMine() {
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 async function cancelMine(id) {
-  if (!confirm("Cancelar esse horário? Ele volta a ficar livre.")) return;
+  if (!(await confirmDlg("Cancelar esse horário? Ele volta a ficar livre.", "Cancelar horário"))) return;
   const { error } = await sb.from("bookings").update({ status: "cancelled" }).eq("id", id).eq("shop_id", state.shop.id).eq("phone", state.phone.replace(/\D/g, ""));
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   await bumpStat(state.shop.id, todayISO(), "cancelled");
   loadMine();
 }
@@ -452,14 +473,14 @@ async function loadAdmin(filterBarber = "") {
 }
 async function setStatus(id, status) {
   const { error } = await sb.from("bookings").update({ status }).eq("id", id).eq("shop_id", state.shop.id);
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   if (status === "cancelled") await bumpStat(state.shop.id, todayISO(), "cancelled");
   loadAdmin();
 }
 async function delItem(kind, id) {
-  if (!confirm("Excluir?")) return;
+  if (!(await confirmDlg("Excluir?", "Excluir"))) return;
   const { error } = await sb.from(kind).delete().eq("id", id).eq("shop_id", state.shop.id);
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function editService(id) {
@@ -470,41 +491,41 @@ async function editService(id) {
 }
 async function saveService(id) {
   const { error } = await sb.from("services").update({ name: $("#ename-" + id).value, price: Number($("#eprice-" + id).value) || 0, duration: Number($("#edur-" + id).value) || 30 }).eq("id", id).eq("shop_id", state.shop.id);
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function addService() {
   const { error } = await sb.from("services").insert({ id: uid(), shop_id: state.shop.id, name: $("#sname").value, price: Number($("#sprice").value) || 0, duration: Number($("#sdur").value) || 30, description: "", ord: 99 });
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function addBarber() {
   const { error } = await sb.from("barbers").insert({ id: uid(), shop_id: state.shop.id, name: $("#bname").value, specialty: $("#bspec").value, phone: $("#bphone")?.value || "", color: "#f59e0b", max_days_ahead: Number($("#bmax")?.value) || 30, ord: 99 });
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function saveBarberPhone(id) {
   const phone = $("#bphone-" + id)?.value || "";
   const max_days_ahead = Number($("#bmax-" + id)?.value) || 30;
   const { error } = await sb.from("barbers").update({ phone, max_days_ahead }).eq("id", id).eq("shop_id", state.shop.id);
-  if (error) { alert(error.message); return; }
-  alert("Dados do barbeiro salvos.");
+  if (error) { toast(error.message); return; }
+  toast("Dados do barbeiro salvos.");
   loadAdmin();
 }
 async function saveHours(wd) {
   const { error } = await sb.from("working_hours").update({ open: $("#h-open-" + wd).value || null, close: $("#h-close-" + wd).value || null, lunch_start: $("#h-ls-" + wd).value || null, lunch_end: $("#h-le-" + wd).value || null, closed: $("#h-cl-" + wd).checked }).eq("shop_id", state.shop.id).eq("weekday", wd);
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function addBlock() {
   const { error } = await sb.from("blocks").insert({ id: uid(), shop_id: state.shop.id, date: $("#kdate").value, end_date: $("#kend")?.value || $("#kdate").value, barber_id: $("#kbar").value || null, reason: $("#kreason").value, created_at: new Date().toISOString() });
-  if (error) { alert(error.message); return; }
+  if (error) { toast(error.message); return; }
   loadAdmin();
 }
 async function saveSettings() {
   const { error } = await sb.from("shops").update({ name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value) }).eq("id", state.shop.id);
-  if (error) { alert(error.message); return; }
-  alert("Salvo");
+  if (error) { toast(error.message); return; }
+  toast("Salvo");
 }
 async function changePin() {
   const cur = $("#pcurr").value, nw = $("#pnew").value, cf = $("#pconf").value;
@@ -605,8 +626,8 @@ async function createShop() {
   } catch (e) { $("#nmsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 async function ownerShopAction(id, action) {
-  if (!(await checkOwnerPin(state.ownerPin))) { alert("PIN do dono incorreto"); return; }
-  if ((action === "delete" || action === "reset") && !confirm(action === "delete" ? "Excluir essa loja de vez?" : "Resetar essa loja (apaga serviços, barbeiros e agendamentos)?")) return;
+  if (!(await checkOwnerPin(state.ownerPin))) { toast("PIN do dono incorreto"); return; }
+  if ((action === "delete" || action === "reset") && !(await confirmDlg(action === "delete" ? "Excluir essa loja de vez?" : "Resetar essa loja (apaga serviços, barbeiros e agendamentos)?", action === "delete" ? "Excluir loja" : "Resetar loja"))) return;
   if (action === "deactivate") await sb.from("shops").update({ active: false }).eq("id", id);
   if (action === "reactivate") await sb.from("shops").update({ active: true }).eq("id", id);
   if (action === "reset") {
@@ -617,7 +638,7 @@ async function ownerShopAction(id, action) {
 }
 async function runCleanup() {
   await cleanupBookings();
-  alert("Limpeza feita: apagados os cancelados e os agendamentos com mais de 90 dias.");
+  toast("Limpeza feita.");
   showOwner();
 }
 

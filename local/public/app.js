@@ -7,6 +7,27 @@ const footerHTML = () => `<footer class="creator-footer"><div class="creator-pol
 const app = $("#app");
 const state = { shop: null, pub: null, service: null, barber: null, date: null, time: null, phone: "", adminPin: "", ownerPin: "", ownerLogged: false, admin: null, tab: "agendar", adminTab: "agenda" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Modal bonito (substitui confirm) e aviso (substitui alert)
+function confirmDlg(msg, okLabel = "Confirmar") {
+  return new Promise((resolve) => {
+    const ov = document.createElement("div");
+    ov.className = "modal-overlay";
+    ov.innerHTML = `<div class="modal-card"><p>${esc(msg)}</p><div class="row"><button class="secondary" id="mCancel">Cancelar</button><button id="mOk">${esc(okLabel)}</button></div></div>`;
+    ov.querySelector("#mCancel").onclick = () => { ov.remove(); resolve(false); };
+    ov.querySelector("#mOk").onclick = () => { ov.remove(); resolve(true); };
+    ov.onclick = (e) => { if (e.target === ov) { ov.remove(); resolve(false); } };
+    document.body.appendChild(ov);
+  });
+}
+function toast(msg) {
+  document.querySelectorAll(".toast").forEach((el) => el.remove());
+  const el = document.createElement("div");
+  el.className = "toast"; el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+function scrollToStep(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -57,22 +78,22 @@ function renderBook() {
   if (!state.service && services.length) state.service = services[0];
   if (!state.date) state.date = todayISO();
   const pane = $("#pane");
-  pane.innerHTML = `<h2>Serviço</h2><div>${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
-  <h2>Barbeiro</h2><div><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook()">Sem preferência</span>
-  ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook()">${esc(b.name)}</span>`).join("")}</div>
-  <h2>Dia</h2><div id="days"></div><div id="slots"></div><div id="form"></div>`;
+  pane.innerHTML = `<h2>Serviço</h2><div id="step-service">${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
+  <h2>Barbeiro</h2><div id="step-barber"><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook();scrollToStep('step-day')">Sem preferência</span>
+  ${barbers.map((b) => `<span class="pill free ${state.barber === b.id ? "sel" : ""}" onclick="state.barber='${b.id}';state.time=null;renderBook();scrollToStep('step-day')">${esc(b.name)}</span>`).join("")}</div>
+  <h2>Dia</h2><div id="step-day"><div id="days"></div></div><div id="step-slots"><div id="slots"></div></div><div id="step-form"><div id="form"></div></div>`;
   const days = $("#days");
   for (let i = 0; i < 14; i++) {
     const d = addDays(todayISO(), i);
     const wd = new Date(d + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "short" });
     const b = document.createElement("button");
     b.className = state.date === d ? "" : "secondary"; b.textContent = `${wd} ${fmtDate(d)}`;
-    b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); };
+    b.onclick = () => { state.date = d; state.time = null; renderBook(); loadSlots(); scrollToStep("step-slots"); };
     days.appendChild(b);
   }
   if (state.date) loadSlots();
 }
-async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); if (state.date) loadSlots(); }
+async function pickService(id) { state.service = state.pub.services.find((s) => s.id === id); state.time = null; renderBook(); scrollToStep("step-barber"); if (state.date) loadSlots(); }
 async function loadSlots() {
   if (!state.service || !state.date) return;
   const box = $("#slots"); box.innerHTML = "<p class='muted'>Buscando horários livres…</p>";
@@ -91,7 +112,7 @@ async function loadSlots() {
     renderForm();
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
-function pickSlot(start, barberId, barberName) { state.time = start; state._barber = barberId; state._barberName = barberName; loadSlots(); renderForm(); }
+function pickSlot(start, barberId, barberName) { state.time = start; state._barber = barberId; state._barberName = barberName; loadSlots(); renderForm(); scrollToStep("step-form"); }
 function renderForm() {
   const f = $("#form"); if (!f || !state.time) return;
   f.innerHTML = `<h2>Seus dados</h2><label>Nome</label><input id="cname" placeholder="Seu nome">
@@ -151,7 +172,7 @@ async function loadMine() {
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 async function cancelMine(id) {
-  if (!confirm("Cancelar esse horário? Ele volta a ficar livre.")) return;
+  if (!(await confirmDlg("Cancelar esse horário? Ele volta a ficar livre.", "Cancelar horário"))) return;
   await api(`/api/shops/${state.shop.code}/bookings/${id}/cancel`, { method: "POST", body: JSON.stringify({ phone: state.phone }) });
   loadMine();
 }
@@ -265,7 +286,7 @@ async function loadAdmin(filterBarber = "") {
   }
 }
 async function setStatus(id, status) { await api(`/api/shops/${state.shop.code}/admin/bookings/${id}/status`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, status }) }); loadAdmin(); }
-async function delItem(kind, id) { if (!confirm("Excluir?")) return; await api(`/api/shops/${state.shop.code}/admin/${kind}`, { method: "DELETE", body: JSON.stringify({ pin: state.adminPin, id }) }); loadAdmin(); }
+async function delItem(kind, id) { if (!(await confirmDlg("Excluir?", "Excluir"))) return; await api(`/api/shops/${state.shop.code}/admin/${kind}`, { method: "DELETE", body: JSON.stringify({ pin: state.adminPin, id }) }); loadAdmin(); }
 async function editService(id) {
   const s = state.admin.services.find((x) => x.id === id); if (!s) return;
   const box = $("#edit-svc-" + id); if (!box) return;
@@ -281,7 +302,7 @@ async function addBarber() { await api(`/api/shops/${state.shop.code}/admin/barb
 async function saveBarberPhone(id) { const b = state.admin.barbers.find((x) => x.id === id); await api(`/api/shops/${state.shop.code}/admin/barbers`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, id, name: b.name, specialty: b.specialty, phone: $(`#bphone-${id}`).value, max_days_ahead: Number($(`#bmax-${id}`).value) || 30 }) }); loadAdmin(); }
 async function saveHours(wd) { await api(`/api/shops/${state.shop.code}/admin/hours`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, weekday: wd, open: $("#h-open-" + wd).value, close: $("#h-close-" + wd).value, lunch_start: $("#h-ls-" + wd).value, lunch_end: $("#h-le-" + wd).value, closed: $("#h-cl-" + wd).checked }) }); loadAdmin(); }
 async function addBlock() { await api(`/api/shops/${state.shop.code}/admin/blocks`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, date: $("#kdate").value, endDate: $("#kend").value || $("#kdate").value, barberId: $("#kbar").value || null, reason: $("#kreason").value }) }); loadAdmin(); }
-async function saveSettings() { await api(`/api/shops/${state.shop.code}/admin/settings`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value) }) }); alert("Salvo"); }
+async function saveSettings() { await api(`/api/shops/${state.shop.code}/admin/settings`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value) }) }); toast("Salvo"); }
 async function changePin() {
   const cur = $("#pcurr").value, nw = $("#pnew").value, cf = $("#pconf").value;
   if (nw !== cf) { $("#pmsg").innerHTML = "<span class='err'>O novo PIN e a confirmação não batem.</span>"; return; }
@@ -339,13 +360,13 @@ async function createShop() {
   } catch (e) { $("#nmsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 async function ownerShopAction(id, action) {
-  if ((action === "delete" || action === "reset") && !confirm(action === "delete" ? "Excluir essa loja de vez?" : "Resetar essa loja (apaga serviços, barbeiros e agendamentos)?")) return;
+  if ((action === "delete" || action === "reset") && !(await confirmDlg(action === "delete" ? "Excluir essa loja de vez?" : "Resetar essa loja (apaga serviços, barbeiros e agendamentos)?", action === "delete" ? "Excluir loja" : "Resetar loja"))) return;
   const body = { pin: state.ownerPin };
   if (action === "code") { body.code = prompt("Novo código do link:"); if (!body.code) return; }
   await api(`/api/owner/shops/${id}/${action}`, { method: "POST", body: JSON.stringify(body) });
   showOwner();
 }
-async function runCleanup() { const r = await api("/api/owner/cleanup", { method: "POST", body: JSON.stringify({ pin: state.ownerPin }) }); alert(`Limpeza feita: ${r.deleted_old} antigos e ${r.deleted_cancelled} cancelados apagados.`); showOwner(); }
+async function runCleanup() { const r = await api("/api/owner/cleanup", { method: "POST", body: JSON.stringify({ pin: state.ownerPin }) }); toast(`Limpeza feita: ${r.deleted_old} antigos e ${r.deleted_cancelled} cancelados apagados.`); showOwner(); }
 
 // ---------- início ----------
 (async () => {
