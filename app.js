@@ -261,24 +261,30 @@ async function buildDays() {
     if (state.date) loadSlots();
   } catch (e) { /* sem filtro: mostra todos os dias */ }
 }
+// Horário por barbeiro: se o barbeiro tem horário próprio, vale o dele;
+// se não tem, vale o horário da loja (barber_id vazio).
+function hoursFor(barberId, weekday) {
+  const hs = state.pub.hours || [];
+  return hs.find((h) => h.weekday === weekday && (h.barber_id || "") === (barberId || "")) || hs.find((h) => h.weekday === weekday && !(h.barber_id));
+}
 // Dias sem horário livre nem aparecem: esconde os dias que já estão lotados/fechados
 function dayHasSlots(date, blocks, bookings) {
   const service = state.service;
   const d = new Date(date + "T12:00:00Z");
-  const wh = state.pub.hours.find((h) => h.weekday === d.getUTCDay());
-  if (!wh || wh.closed || !wh.open || !wh.close) return false;
   if (date > addDays(todayISO(), barberLimit(state.barber))) return false;
-  const open = toMin(wh.open), close = toMin(wh.close);
-  const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
-  const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
   const dur = service.duration;
   const isToday = date === todayISO();
   const barbers = state.barber ? state.pub.barbers.filter((b) => b.id === state.barber) : state.pub.barbers;
-  for (let start = open; start + dur <= close; start += 30) {
-    if (isToday && start <= nowMin() + 15) continue;
-    const end = start + dur;
-    if (lunchS !== null && start < lunchE && end > lunchS) continue;
-    for (const b of barbers) {
+  for (const b of barbers) {
+    const wh = hoursFor(b.id, d.getUTCDay());
+    if (!wh || wh.closed || !wh.open || !wh.close) continue;
+    const open = toMin(wh.open), close = toMin(wh.close);
+    const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
+    const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
+    for (let start = open; start + dur <= close; start += 30) {
+      if (isToday && start <= nowMin() + 15) continue;
+      const end = start + dur;
+      if (lunchS !== null && start < lunchE && end > lunchS) continue;
       if (blockCovers(blocks, date, b.id)) continue;
       if (bookings.some((x) => x.date === date && x.barber_id === b.id && x.start_min < end && x.end_min > start)) continue;
       return true;
@@ -300,12 +306,7 @@ async function loadSlots() {
   try {
     const date = state.date, service = state.service;
     const d = new Date(date + "T12:00:00Z");
-    const wh = state.pub.hours.find((h) => h.weekday === d.getUTCDay());
-    if (!wh || wh.closed || !wh.open || !wh.close) { box.innerHTML = "<p class='muted'>Fechado nesse dia.</p>"; return; }
     if (date > addDays(todayISO(), barberLimit(state.barber))) { box.innerHTML = "<p class='muted'>Fora do prazo de agendamento.</p>"; return; }
-    const open = toMin(wh.open), close = toMin(wh.close);
-    const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
-    const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
     const dur = service.duration;
     const barbers = state.barber ? state.pub.barbers.filter((b) => b.id === state.barber) : state.pub.barbers;
     const [blocks, bookings] = await Promise.all([
@@ -314,11 +315,16 @@ async function loadSlots() {
     ]);
     const slots = [];
     const isToday = date === todayISO();
-    for (let start = open; start + dur <= close; start += 30) {
-      if (isToday && start <= nowMin() + 15) continue; // horário de hoje já passou: nem aparece
-      const end = start + dur;
-      if (lunchS !== null && start < lunchE && end > lunchS) continue;
-      for (const b of barbers) {
+    for (const b of barbers) {
+      const wh = hoursFor(b.id, d.getUTCDay());
+      if (!wh || wh.closed || !wh.open || !wh.close) continue;
+      const open = toMin(wh.open), close = toMin(wh.close);
+      const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
+      const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
+      for (let start = open; start + dur <= close; start += 30) {
+        if (isToday && start <= nowMin() + 15) continue; // horário de hoje já passou: nem aparece
+        const end = start + dur;
+        if (lunchS !== null && start < lunchE && end > lunchS) continue;
         if (blockCovers(blocks, date, b.id)) continue;
         if (bookings.some((x) => x.barber_id === b.id && x.start_min < end && x.end_min > start)) continue;
         slots.push({ start: toHHMM(start), end: toHHMM(end), barber_id: b.id, barber_name: b.name });
@@ -479,7 +485,7 @@ async function reschedule(id) {
 // Horários passados de hoje nunca aparecem (+15 min de folga).
 async function computeFreeSlots(date, service, barberId, excludeId) {
   const d = new Date(date + "T12:00:00Z");
-  const wh = state.pub.hours.find((h) => h.weekday === d.getUTCDay());
+  const wh = hoursFor(barberId, d.getUTCDay());
   if (!wh || wh.closed || !wh.open || !wh.close) return { slots: [], closed: true };
   if (date > addDays(todayISO(), barberLimit(barberId))) return { slots: [], closed: false };
   const open = toMin(wh.open), close = toMin(wh.close);
@@ -595,11 +601,16 @@ async function loadAdmin(filterBarber = "") {
   }
   if (state.adminTab === "horarios") {
     const days = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-    p.innerHTML = a.hours.map((h) => `<div class="card"><b>${days[h.weekday]}</b><div class="grid">
-      <input id="h-open-${h.weekday}" value="${h.open || ""}" placeholder="Abre HH:MM"><input id="h-close-${h.weekday}" value="${h.close || ""}" placeholder="Fecha HH:MM">
-      <input id="h-ls-${h.weekday}" value="${h.lunch_start || ""}" placeholder="Almoço início"><input id="h-le-${h.weekday}" value="${h.lunch_end || ""}" placeholder="Almoço fim"></div>
-      <label><input type="checkbox" id="h-cl-${h.weekday}" ${h.closed ? "checked" : ""} style="width:auto"> Fechado</label>
-      <button onclick="saveHours(${h.weekday})">Salvar</button></div>`).join("");
+    const hb = state._hoursBarber || "";
+    const rowFor = (wd) => a.hours.find((h) => h.weekday === wd && (h.barber_id || "") === hb) || a.hours.find((h) => h.weekday === wd && !(h.barber_id));
+    p.innerHTML = `<label class="prof-label">Profissional</label><select id="hbar"><option value="">Horário da loja (vale para todos)</option>${a.barbers.map((b) => `<option value="${b.id}" ${hb === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+    <p class="muted">Se o barbeiro tiver horário próprio, vale o dele. Se não tiver, vale o horário da loja.</p>` +
+    [0,1,2,3,4,5,6].map((wd) => { const h = rowFor(wd) || {}; return `<div class="card"><b>${days[wd]}</b><div class="grid">
+      <input id="h-open-${wd}" value="${h.open || ""}" placeholder="Abre HH:MM"><input id="h-close-${wd}" value="${h.close || ""}" placeholder="Fecha HH:MM">
+      <input id="h-ls-${wd}" value="${h.lunch_start || ""}" placeholder="Almoço início"><input id="h-le-${wd}" value="${h.lunch_end || ""}" placeholder="Almoço fim"></div>
+      <label><input type="checkbox" id="h-cl-${wd}" ${h.closed ? "checked" : ""} style="width:auto"> Fechado</label>
+      <button onclick="saveHours(${wd})">Salvar</button></div>`; }).join("");
+    $("#hbar").onchange = (e) => { state._hoursBarber = e.target.value; loadAdmin(); };
   }
   if (state.adminTab === "bloqueios") {
     p.innerHTML = a.blocks.map((b) => `<div class="card">${fmtDate(b.date)}${b.end_date && b.end_date !== b.date ? " até " + fmtDate(b.end_date) : ""} — ${esc(b.reason || "Bloqueado")} <button class="danger" onclick="delItem('blocks','${b.id}')">Remover</button></div>`).join("") +
@@ -663,7 +674,12 @@ async function saveBarberPhone(id) {
   loadAdmin();
 }
 async function saveHours(wd) {
-  const { error } = await sb.from("working_hours").update({ open: $("#h-open-" + wd).value || null, close: $("#h-close-" + wd).value || null, lunch_start: $("#h-ls-" + wd).value || null, lunch_end: $("#h-le-" + wd).value || null, closed: $("#h-cl-" + wd).checked }).eq("shop_id", state.shop.id).eq("weekday", wd);
+  const bid = state._hoursBarber || "";
+  const vals = { open: $("#h-open-" + wd).value || null, close: $("#h-close-" + wd).value || null, lunch_start: $("#h-ls-" + wd).value || null, lunch_end: $("#h-le-" + wd).value || null, closed: $("#h-cl-" + wd).checked };
+  const ex = await q("working_hours", (x) => x.select("id").eq("shop_id", state.shop.id).eq("weekday", wd).eq("barber_id", bid));
+  const { error } = ex.length
+    ? await sb.from("working_hours").update(vals).eq("id", ex[0].id)
+    : await sb.from("working_hours").insert({ id: uid(), shop_id: state.shop.id, weekday: wd, barber_id: bid, ...vals });
   if (error) { toast(error.message); return; }
   loadAdmin();
 }
@@ -697,7 +713,7 @@ async function manualBook() {
     if (!date || date < todayISO()) throw new Error("Data no passado.");
     if (date === todayISO() && start <= nowMin() + 15) throw new Error("Esse horário de hoje já passou.");
     if (date > addDays(todayISO(), barberLimit(barber.id))) throw new Error("Fora do prazo de agendamento desse barbeiro.");
-    const wh = state.pub.hours.find((h) => h.weekday === new Date(date + "T12:00:00Z").getUTCDay());
+    const wh = hoursFor(barber.id, new Date(date + "T12:00:00Z").getUTCDay());
     if (!wh || wh.closed || !wh.open || !wh.close) throw new Error("Loja fechada nesse dia.");
     if (start < toMin(wh.open) || end > toMin(wh.close)) throw new Error("Fora do horário de funcionamento.");
     if (wh.lunch_start && wh.lunch_end && start < toMin(wh.lunch_end) && end > toMin(wh.lunch_start)) throw new Error("Horário de almoço.");
