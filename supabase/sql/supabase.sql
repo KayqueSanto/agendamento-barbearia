@@ -730,7 +730,7 @@ begin
     'date', _shop_today(sh.id)::text,
     'bookings', coalesce(jsonb_agg(jsonb_build_object(
         'id', b.id, 'customer_name', b.customer_name, 'service_name', b.service_name,
-        'start_min', b.start_min, 'end_min', b.end_min)
+        'start', _min_to_hhmm(b.start_min), 'end', _min_to_hhmm(b.end_min))
       order by b.start_min) filter (where b.id is not null), '[]'::jsonb))
   from shops sh
   left join bookings b on b.shop_id = sh.id and b.barber_id = p_barber_id
@@ -753,7 +753,7 @@ begin
   if not _admin_pin_ok(v_shop.id, p_pin) then raise exception 'PIN incorreto.'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'id', b.id, 'customer_name', b.customer_name, 'service_name', b.service_name,
-      'start_min', b.start_min, 'end_min', b.end_min, 'date', b.date)
+      'start', _min_to_hhmm(b.start_min), 'end', _min_to_hhmm(b.end_min), 'date', b.date)
     order by b.date, b.start_min), '[]'::jsonb)
   from bookings b
   join shops s on s.id = b.shop_id
