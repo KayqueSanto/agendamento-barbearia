@@ -268,9 +268,8 @@ async function loadAdmin(filterBarber = "") {
     const list = a.bookings.filter((b) => !filterBarber || b.barber_id === filterBarber);
     p.innerHTML = `<label>Filtrar por barbeiro (só o que tem marcado para ele)</label>
     <select onchange="loadAdmin(this.value)"><option value="">Todos</option>${a.barbers.map((b) => `<option value="${b.id}" ${filterBarber === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
-    <table class="agenda-table"><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Status</th><th></th></tr>
-    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${b.status}</td>
-    <td class="agenda-actions">${b.status === "confirmed" ? `<button class="secondary" onclick="setStatus('${b.id}','completed')">Concluído</button> <button class="secondary" onclick="setStatus('${b.id}','no_show')">Falta</button> <button class="danger" onclick="setStatus('${b.id}','cancelled')">Cancelar</button>` : ""}</td></tr>`).join("")}</table>
+    <table class="agenda-table"><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Status</th></tr>
+    ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${b.status}</td></tr>`).join("")}</table>
     <h3>Marcar manualmente</h3><div class="grid">
     <input id="mdate" type="date" value="${todayISO()}"><input id="mstart" placeholder="HH:MM" value="10:00">
     <input id="mname" placeholder="Nome do cliente"><input id="mphone2" placeholder="WhatsApp"></div>
