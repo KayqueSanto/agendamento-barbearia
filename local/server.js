@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS barbers (
 CREATE TABLE IF NOT EXISTS working_hours (
   id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
   weekday INTEGER NOT NULL, open TEXT, close TEXT, lunch_start TEXT, lunch_end TEXT,
-  closed INTEGER NOT NULL DEFAULT 0, UNIQUE(shop_id, weekday)
+  closed INTEGER NOT NULL DEFAULT 0, barber_id TEXT NOT NULL DEFAULT '', UNIQUE(shop_id, weekday, barber_id)
 );
 CREATE TABLE IF NOT EXISTS blocks (
   id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
@@ -79,6 +79,21 @@ const platformSet = (k, v) => db.prepare("INSERT INTO platform(key,value) VALUES
 try { db.prepare("ALTER TABLE barbers ADD COLUMN phone TEXT NOT NULL DEFAULT ''").run(); } catch (e) {}
 try { db.prepare("ALTER TABLE blocks ADD COLUMN end_date TEXT").run(); } catch (e) {}
 try { db.prepare("ALTER TABLE barbers ADD COLUMN max_days_ahead INTEGER NOT NULL DEFAULT 30").run(); } catch (e) {}
+try {
+  const hasBarberCol = db.prepare("PRAGMA table_info(working_hours)").all().some((c) => c.name === "barber_id");
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='working_hours'").get()?.sql || "";
+  if (!hasBarberCol || sql.includes("UNIQUE(shop_id, weekday)")) {
+    db.exec(`CREATE TABLE IF NOT EXISTS working_hours_new (
+      id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+      weekday INTEGER NOT NULL, open TEXT, close TEXT, lunch_start TEXT, lunch_end TEXT,
+      closed INTEGER NOT NULL DEFAULT 0, barber_id TEXT NOT NULL DEFAULT '', UNIQUE(shop_id, weekday, barber_id)
+    );
+    INSERT OR IGNORE INTO working_hours_new(id, shop_id, weekday, open, close, lunch_start, lunch_end, closed, barber_id)
+      SELECT id, shop_id, weekday, open, close, lunch_start, lunch_end, closed, COALESCE(barber_id, '') FROM working_hours;
+    DROP TABLE working_hours;
+    ALTER TABLE working_hours_new RENAME TO working_hours;`);
+  }
+} catch (e) { console.error("migração working_hours:", e.message); }
 try { db.prepare("UPDATE blocks SET end_date=date WHERE end_date IS NULL OR end_date=''").run(); } catch (e) {}
 // ---------- datas / horários ----------
 
@@ -156,27 +171,35 @@ function scheduleCleanup() {
   setTimeout(() => { cleanupBookings(); setInterval(cleanupBookings, 24 * 60 * 60 * 1000); }, next - now);
 }
 
+// Horário de funcionamento por barbeiro: se o barbeiro tem horário próprio,
+// vale o dele; se não tem, vale o horário da loja (barber_id = '').
+function whFor(shopId, barberId, weekday) {
+  const own = barberId ? db.prepare("SELECT * FROM working_hours WHERE shop_id=? AND barber_id=? AND weekday=?").get(shopId, barberId, weekday) : null;
+  if (own) return own;
+  return db.prepare("SELECT * FROM working_hours WHERE shop_id=? AND (barber_id IS NULL OR barber_id='') AND weekday=?").get(shopId, weekday);
+}
+
 // ---------- disponibilidade ----------
 function availability(shop, date, serviceId, barberId) {
   const service = db.prepare("SELECT * FROM services WHERE id=? AND shop_id=?").get(serviceId, shop.id);
   if (!service) return { error: "Serviço não encontrado" };
   const d = new Date(date + "T12:00:00Z");
   const weekday = d.getUTCDay();
-  const wh = db.prepare("SELECT * FROM working_hours WHERE shop_id=? AND weekday=?").get(shop.id, weekday);
-  if (!wh || wh.closed || !wh.open || !wh.close) return { slots: [], closed: true };
-  const open = toMin(wh.open), close = toMin(wh.close);
-  const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
-  const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
   const dur = service.duration;
   const barbers = (barberId ? [db.prepare("SELECT * FROM barbers WHERE id=? AND shop_id=? AND active=1").get(barberId, shop.id)].filter(Boolean)
     : db.prepare("SELECT * FROM barbers WHERE shop_id=? AND active=1 ORDER BY ord").all(shop.id));
   const slots = [];
   const isToday = date === todayISO();
-  for (let start = open; start + dur <= close; start += 30) {
-    if (isToday && start <= nowMin() + 15) continue; // horário de hoje já passou
-    const end = start + dur;
-    if (lunchS !== null && start < lunchE && end > lunchS) continue; // cai no almoço
-    for (const b of barbers) {
+  for (const b of barbers) {
+    const wh = whFor(shop.id, b.id, weekday);
+    if (!wh || wh.closed || !wh.open || !wh.close) continue;
+    const open = toMin(wh.open), close = toMin(wh.close);
+    const lunchS = wh.lunch_start ? toMin(wh.lunch_start) : null;
+    const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
+    for (let start = open; start + dur <= close; start += 30) {
+      if (isToday && start <= nowMin() + 15) continue; // horário de hoje já passou
+      const end = start + dur;
+      if (lunchS !== null && start < lunchE && end > lunchS) continue; // cai no almoço
       const blockedDay = db.prepare("SELECT 1 FROM blocks WHERE shop_id=? AND date<=? AND COALESCE(end_date,date)>=? AND (barber_id IS NULL OR barber_id=?)").get(shop.id, date, date, b.id);
       if (blockedDay) continue;
       const clash = db.prepare(`SELECT 1 FROM bookings WHERE shop_id=? AND barber_id=? AND date=? AND status='confirmed'
@@ -294,7 +317,7 @@ const server = http.createServer(async (req, res) => {
         shop: shopPublic(shop),
         services: db.prepare("SELECT id,name,price,duration,description FROM services WHERE shop_id=? AND active=1 ORDER BY ord").all(shop.id),
         barbers: db.prepare("SELECT id,name,specialty,color,phone,max_days_ahead FROM barbers WHERE shop_id=? AND active=1 ORDER BY ord").all(shop.id),
-        hours: db.prepare("SELECT weekday,open,close,lunch_start,lunch_end,closed FROM working_hours WHERE shop_id=? ORDER BY weekday").all(shop.id),
+        hours: db.prepare("SELECT weekday,open,close,lunch_start,lunch_end,closed,barber_id FROM working_hours WHERE shop_id=? ORDER BY weekday").all(shop.id),
       });
     }
     const avail = p.match(/^\/api\/shops\/([^/]+)\/availability$/);
@@ -453,8 +476,12 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (kind === "hours") {
-        db.prepare("UPDATE working_hours SET open=?, close=?, lunch_start=?, lunch_end=?, closed=? WHERE shop_id=? AND weekday=?")
-          .run(b.open || null, b.close || null, b.lunch_start || null, b.lunch_end || null, b.closed ? 1 : 0, shop.id, b.weekday);
+        const bid = b.barberId || "";
+        const ex = db.prepare("SELECT id FROM working_hours WHERE shop_id=? AND weekday=? AND (barber_id IS NULL OR barber_id=?)").get(shop.id, b.weekday, bid);
+        if (ex) db.prepare("UPDATE working_hours SET open=?, close=?, lunch_start=?, lunch_end=?, closed=? WHERE id=?")
+          .run(b.open || null, b.close || null, b.lunch_start || null, b.lunch_end || null, b.closed ? 1 : 0, ex.id);
+        else db.prepare("INSERT INTO working_hours(id,shop_id,weekday,open,close,lunch_start,lunch_end,closed,barber_id) VALUES(?,?,?,?,?,?,?,?,?)")
+          .run(randomUUID(), shop.id, b.weekday, b.open || null, b.close || null, b.lunch_start || null, b.lunch_end || null, b.closed ? 1 : 0, bid);
         return send(res, 200, { ok: true });
       }
       if (kind === "settings") {
@@ -472,7 +499,7 @@ const server = http.createServer(async (req, res) => {
         const maxDays = barber.max_days_ahead ?? shop.max_days_ahead ?? 30;
         if (b.date > addDays(todayISO(), maxDays)) return send(res, 400, { error: "Fora do prazo de agendamento desse barbeiro" });
         const wd = new Date(b.date + "T12:00:00Z").getUTCDay();
-        const wh = db.prepare("SELECT * FROM working_hours WHERE shop_id=? AND weekday=?").get(shop.id, wd);
+        const wh = whFor(shop.id, barber.id, wd);
         if (!wh || wh.closed || !wh.open || !wh.close) return send(res, 400, { error: "Loja fechada nesse dia" });
         if (start < toMin(wh.open) || end > toMin(wh.close)) return send(res, 400, { error: "Fora do horário de funcionamento" });
         if (wh.lunch_start && wh.lunch_end && start < toMin(wh.lunch_end) && end > toMin(wh.lunch_start)) return send(res, 400, { error: "Horário de almoço" });

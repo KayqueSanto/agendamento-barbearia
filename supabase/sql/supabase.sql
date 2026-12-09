@@ -85,13 +85,14 @@ end $$;
 create table if not exists working_hours (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid not null references shops(id) on delete cascade,
+  barber_id text default '',
   weekday integer not null,
   open text,
   close text,
   lunch_start text,
   lunch_end text,
   closed boolean not null default false,
-  unique (shop_id, weekday)
+  unique (shop_id, weekday, barber_id)
 );
 
 create table if not exists blocks (
@@ -182,3 +183,15 @@ drop policy if exists anon_all_bookings on bookings;
 create policy anon_all_bookings on bookings for all to anon using (true) with check (true);
 drop policy if exists anon_all_daily_stats on daily_stats;
 create policy anon_all_daily_stats on daily_stats for all to anon using (true) with check (true);
+
+-- Horário por barbeiro: adiciona a coluna em projetos que já rodaram o SQL antigo
+-- e troca a unicidade de (loja, dia) para (loja, dia, barbeiro)
+alter table working_hours add column if not exists barber_id text default '';
+do $$
+declare c record;
+begin
+  for c in select conname from pg_constraint where conrelid = 'public.working_hours'::regclass and contype = 'u' and conname <> 'working_hours_shop_weekday_barber_key' loop
+    execute 'alter table working_hours drop constraint ' || quote_ident(c.conname);
+  end loop;
+end $$;
+alter table working_hours add constraint working_hours_shop_weekday_barber_key unique (shop_id, weekday, barber_id);

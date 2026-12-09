@@ -358,11 +358,16 @@ async function loadAdmin(filterBarber = "") {
   }
   if (state.adminTab === "horarios") {
     const days = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-    p.innerHTML = a.hours.map((h) => `<div class="card"><b>${days[h.weekday]}</b><div class="grid">
-      <input id="h-open-${h.weekday}" value="${h.open || ""}" placeholder="Abre HH:MM"><input id="h-close-${h.weekday}" value="${h.close || ""}" placeholder="Fecha HH:MM">
-      <input id="h-ls-${h.weekday}" value="${h.lunch_start || ""}" placeholder="Almoço início"><input id="h-le-${h.weekday}" value="${h.lunch_end || ""}" placeholder="Almoço fim"></div>
-      <label><input type="checkbox" id="h-cl-${h.weekday}" ${h.closed ? "checked" : ""} style="width:auto"> Fechado</label>
-      <button onclick="saveHours(${h.weekday})">Salvar</button></div>`).join("");
+    const hb = state._hoursBarber || "";
+    const rowFor = (wd) => a.hours.find((h) => h.weekday === wd && (h.barber_id || "") === hb) || a.hours.find((h) => h.weekday === wd && !(h.barber_id));
+    p.innerHTML = `<label class="prof-label">Profissional</label><select id="hbar"><option value="">Horário da loja (vale para todos)</option>${a.barbers.map((b) => `<option value="${b.id}" ${hb === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+    <p class="muted">Se o barbeiro tiver horário próprio, vale o dele. Se não tiver, vale o horário da loja.</p>` +
+    [0,1,2,3,4,5,6].map((wd) => { const h = rowFor(wd) || {}; return `<div class="card"><b>${days[wd]}</b><div class="grid">
+      <input id="h-open-${wd}" value="${h.open || ""}" placeholder="Abre HH:MM"><input id="h-close-${wd}" value="${h.close || ""}" placeholder="Fecha HH:MM">
+      <input id="h-ls-${wd}" value="${h.lunch_start || ""}" placeholder="Almoço início"><input id="h-le-${wd}" value="${h.lunch_end || ""}" placeholder="Almoço fim"></div>
+      <label><input type="checkbox" id="h-cl-${wd}" ${h.closed ? "checked" : ""} style="width:auto"> Fechado</label>
+      <button onclick="saveHours(${wd})">Salvar</button></div>`; }).join("");
+    $("#hbar").onchange = (e) => { state._hoursBarber = e.target.value; loadAdmin(); };
   }
   if (state.adminTab === "bloqueios") {
     p.innerHTML = a.blocks.map((b) => `<div class="card">${fmtDate(b.date)}${b.end_date && b.end_date !== b.date ? " até " + fmtDate(b.end_date) : ""} — ${esc(b.reason || "Bloqueado")} <button class="danger" onclick="delItem('blocks','${b.id}')">Remover</button></div>`).join("") +
@@ -396,7 +401,7 @@ async function saveService(id) {
 async function addService() { await api(`/api/shops/${state.shop.code}/admin/services`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, name: $("#sname").value, price: $("#sprice").value, duration: $("#sdur").value }) }); loadAdmin(); }
 async function addBarber() { await api(`/api/shops/${state.shop.code}/admin/barbers`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, name: $("#bname").value, specialty: $("#bspec").value, phone: $("#bphone").value, max_days_ahead: Number($("#bmax").value) || 30 }) }); loadAdmin(); }
 async function saveBarberPhone(id) { const b = state.admin.barbers.find((x) => x.id === id); await api(`/api/shops/${state.shop.code}/admin/barbers`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, id, name: b.name, specialty: b.specialty, phone: $(`#bphone-${id}`).value, max_days_ahead: Number($(`#bmax-${id}`).value) || 30 }) }); loadAdmin(); }
-async function saveHours(wd) { await api(`/api/shops/${state.shop.code}/admin/hours`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, weekday: wd, open: $("#h-open-" + wd).value, close: $("#h-close-" + wd).value, lunch_start: $("#h-ls-" + wd).value, lunch_end: $("#h-le-" + wd).value, closed: $("#h-cl-" + wd).checked }) }); loadAdmin(); }
+async function saveHours(wd) { await api(`/api/shops/${state.shop.code}/admin/hours`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, weekday: wd, barberId: state._hoursBarber || "", open: $("#h-open-" + wd).value, close: $("#h-close-" + wd).value, lunch_start: $("#h-ls-" + wd).value, lunch_end: $("#h-le-" + wd).value, closed: $("#h-cl-" + wd).checked }) }); loadAdmin(); }
 async function addBlock() { await api(`/api/shops/${state.shop.code}/admin/blocks`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, date: $("#kdate").value, endDate: $("#kend").value || $("#kdate").value, barberId: $("#kbar").value || null, reason: $("#kreason").value }) }); loadAdmin(); }
 async function saveSettings() { await api(`/api/shops/${state.shop.code}/admin/settings`, { method: "POST", body: JSON.stringify({ pin: state.adminPin, name: $("#lname").value, whatsapp: $("#lwa").value, max_days_ahead: Number($("#lmax").value) }) }); toast("Salvo"); }
 async function changePin() {
