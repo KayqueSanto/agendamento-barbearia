@@ -89,8 +89,10 @@ function bookingOut(r) {
 
 // ---------- lista de lojas ----------
 async function showShops() {
-  const shops = await q("shops", (t) => t.select("id,code,name,tagline,address,active").eq("active", true).order("name"));
-  const owner_set = !!(await ownerHash());
+  const [shops, owner_set] = await Promise.all([
+    q("shops", (t) => t.select("id,code,name,tagline,address,active").eq("active", true).order("name")),
+    ownerHash().then((h) => !!h),
+  ]);
   app.innerHTML = `<img class="hero" src="./hero.webp" alt="Barbearia"><h1>Escolha sua barbearia</h1><p class="sub">Cada barbearia tem seu link, seus serviços e sua agenda. Nada se cruza.</p>
   ${shops.map((s) => `<div class="card shopcard" onclick="openShop('${s.code}')">
     <div class="row"><b>${esc(s.name)}</b><button class="star" onclick="event.stopPropagation();toggleFavList('${s.code}')" title="Salvar como preferida">${fav() === s.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
@@ -102,9 +104,11 @@ async function showShops() {
 async function openShop(code, push = true) {
   const shop = await getShop(code);
   if (!shop || !shop.active) throw new Error("Barbearia não encontrada");
-  const services = await q("services", (t) => t.select("id,name,price,duration,description").eq("shop_id", shop.id).eq("active", true).order("ord"));
-  const barbers = await q("barbers", (t) => t.select("id,name,specialty,phone,color,max_days_ahead").eq("shop_id", shop.id).eq("active", true).order("ord"));
-  const hours = await q("working_hours", (t) => t.select("*").eq("shop_id", shop.id).order("weekday"));
+  const [services, barbers, hours] = await Promise.all([
+    q("services", (t) => t.select("id,name,price,duration,description").eq("shop_id", shop.id).eq("active", true).order("ord")),
+    q("barbers", (t) => t.select("id,name,specialty,phone,color,max_days_ahead").eq("shop_id", shop.id).eq("active", true).order("ord")),
+    q("working_hours", (t) => t.select("*").eq("shop_id", shop.id).order("weekday")),
+  ]);
   state.shop = shop; state.pub = { shop, services, barbers, hours }; state.service = null; state.barber = null; state.date = null; state.time = null; state.tab = "agendar";
   if (push) location.hash = "#/" + code;
   renderShop();
@@ -170,8 +174,10 @@ async function loadSlots() {
     const lunchE = wh.lunch_end ? toMin(wh.lunch_end) : null;
     const dur = service.duration;
     const barbers = state.barber ? state.pub.barbers.filter((b) => b.id === state.barber) : state.pub.barbers;
-    const blocks = await q("blocks", (t) => t.select("barber_id,date,end_date").eq("shop_id", state.shop.id));
-    const bookings = await q("bookings", (t) => t.select("barber_id,start_min,end_min").eq("shop_id", state.shop.id).eq("date", date).eq("status", "confirmed"));
+    const [blocks, bookings] = await Promise.all([
+      q("blocks", (t) => t.select("barber_id,date,end_date").eq("shop_id", state.shop.id)),
+      q("bookings", (t) => t.select("barber_id,start_min,end_min").eq("shop_id", state.shop.id).eq("date", date).eq("status", "confirmed")),
+    ]);
     const slots = [];
     const isToday = date === todayISO();
     for (let start = open; start + dur <= close; start += 30) {
@@ -617,7 +623,7 @@ async function runCleanup() {
 
 // ---------- início ----------
 (async () => {
-  try { await cleanupBookings(); } catch (e) { /* banco ainda sem tabelas? rode o supabase.sql */ }
+  cleanupBookings().catch(() => { /* banco ainda sem tabelas? rode o supabase.sql */ }); // em segundo plano, sem travar a abertura
   const hash = location.hash.replace(/^#\/?/, "");
   if (hash === "dono") return showOwner();
   if (hash) { try { return await openShop(hash, false); } catch { /* cai para a lista */ } }
