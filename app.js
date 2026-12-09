@@ -482,7 +482,7 @@ async function loadAdmin(filterBarber = "") {
     <table class="agenda-table"><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Status</th></tr>
     ${list.map((b) => `<tr><td data-label="Data">${fmtDate(b.date)}</td><td data-label="Hora">${b.start}</td><td data-label="Cliente">${esc(b.customer_name)}</td><td data-label="Serviço">${esc(b.service_name)}</td><td data-label="Barbeiro">${esc(b.barber_name)}</td><td data-label="Status">${statusLabel(b)}</td></tr>`).join("")}</table>
     <h3>Marcar manualmente</h3><div class="grid">
-    <input id="mdate" type="date" value="${todayISO()}"><input id="mstart" placeholder="HH:MM" value="10:00">
+    <input id="mdate" type="date" min="${todayISO()}" value="${todayISO()}"><input id="mstart" placeholder="HH:MM" value="10:00">
     <input id="mname" placeholder="Nome do cliente"><input id="mphone2" placeholder="WhatsApp"></div>
     <select id="msvc">${a.services.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
     <select id="mbar">${a.barbers.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
