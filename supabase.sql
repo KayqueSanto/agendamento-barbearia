@@ -74,16 +74,6 @@ begin
 exception when duplicate_column then null;
 end $$;
 
--- Migração: quem já rodou o SQL antigo ganha a coluna end_date nos bloqueios
--- (não dá erro se a coluna já existir). Bloqueios antigos, sem end_date,
--- passam a valer só o dia de início, como na versão local.
-do $$
-begin
-  alter table blocks add column if not exists end_date text;
-exception when duplicate_column then null;
-end $$;
-update blocks set end_date = date where end_date is null or end_date = '';
-
 create table if not exists working_hours (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid not null references shops(id) on delete cascade,
@@ -105,6 +95,16 @@ create table if not exists blocks (
   reason text default '',
   created_at timestamptz not null default now()
 );
+
+-- Migração: quem já rodou o SQL antigo ganha a coluna end_date nos bloqueios
+-- (não dá erro se a coluna já existir). Bloqueios antigos, sem end_date,
+-- passam a valer só o dia de início, como na versão local.
+do $$
+begin
+  alter table blocks add column if not exists end_date text;
+exception when duplicate_column then null;
+end $$;
+update blocks set end_date = date where end_date is null or end_date = '';
 
 create table if not exists bookings (
   id uuid primary key default gen_random_uuid(),
@@ -152,11 +152,19 @@ alter table blocks enable row level security;
 alter table bookings enable row level security;
 alter table daily_stats enable row level security;
 
-do $$
-declare t text;
-begin
-  foreach t in array['platform','shops','services','barbers','working_hours','blocks','bookings','daily_stats'] loop
-    execute format('drop policy if exists %I on %I', 'anon_all_' || t, t);
-    execute format('create policy %I on %I for all to anon using (true) with check (true)', 'anon_all_' || t, t);
-  end loop;
-end $$;
+drop policy if exists anon_all_platform on platform;
+create policy anon_all_platform on platform for all to anon using (true) with check (true);
+drop policy if exists anon_all_shops on shops;
+create policy anon_all_shops on shops for all to anon using (true) with check (true);
+drop policy if exists anon_all_services on services;
+create policy anon_all_services on services for all to anon using (true) with check (true);
+drop policy if exists anon_all_barbers on barbers;
+create policy anon_all_barbers on barbers for all to anon using (true) with check (true);
+drop policy if exists anon_all_working_hours on working_hours;
+create policy anon_all_working_hours on working_hours for all to anon using (true) with check (true);
+drop policy if exists anon_all_blocks on blocks;
+create policy anon_all_blocks on blocks for all to anon using (true) with check (true);
+drop policy if exists anon_all_bookings on bookings;
+create policy anon_all_bookings on bookings for all to anon using (true) with check (true);
+drop policy if exists anon_all_daily_stats on daily_stats;
+create policy anon_all_daily_stats on daily_stats for all to anon using (true) with check (true);
