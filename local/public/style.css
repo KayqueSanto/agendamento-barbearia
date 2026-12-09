@@ -1,0 +1,53 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0a0a0a;color:#f1f5f9;min-height:100vh}
+body::before{content:'';display:block;height:10px;background:repeating-linear-gradient(45deg,#b91c1c 0 18px,#f1f5f9 18px 36px,#1d4ed8 36px 54px,#f1f5f9 54px 72px);background-size:102px 10px;animation:barberpole 1.2s linear infinite}
+@keyframes barberpole{from{background-position:0 0}to{background-position:102px 0}}
+.wrap{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;text-transform:uppercase;letter-spacing:1px}h2{font-size:18px;margin:18px 0 10px}h3{font-size:15px;margin:14px 0 8px}
+p.sub{color:#94a3b8;margin:6px 0 20px}
+.card{background:#1a1a1a;border:1px solid #262626;border-radius:16px;padding:18px;margin:12px 0}
+.shopcard{cursor:pointer}.shopcard:hover{border:1px solid #38bdf8}
+button{background:#facc15;color:#111827;border:0;border-radius:12px;padding:12px 18px;font-size:15px;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.secondary{background:#334155;color:#f1f5f9}
+button.danger{background:#b91c1c;color:#fff}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{width:100%;background:#0f172a;color:#f1f5f9;border:1px solid #475569;border-radius:10px;padding:11px;margin:6px 0;font-size:15px}
+label{font-size:13px;color:#94a3b8}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.pill{display:inline-block;background:#334155;border-radius:999px;padding:6px 12px;margin:3px;font-size:14px}
+.pill.sel{background:#facc15;color:#111827;font-weight:700}
+.pill.free{cursor:pointer}.pill.free:hover{background:#38bdf8;color:#0f172a}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.tabs button{flex:1 1 30%;margin:0;padding:10px 6px;font-size:13px}
+.tabs button.sel{background:#facc15;color:#111827}
+.muted{color:#94a3b8;font-size:13px}
+.ok{color:#4ade80}.err{color:#f87171}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 4px;border-bottom:1px solid #334155;text-align:left}
+footer{margin-top:40px;color:#94a3b8;font-size:14px;text-align:center;line-height:1.7;border-top:1px solid #262626;padding-top:20px}
+footer a{color:#facc15;cursor:pointer}
+.star{font-size:16px;font-weight:700;cursor:pointer;background:#facc15;color:#111;border:0;padding:10px 14px;border-radius:10px}
+
+.hero{width:100%;border-radius:16px;margin-bottom:16px;display:block}
+
+.hero-banner{position:relative;border-radius:16px;overflow:hidden;margin-bottom:16px}
+.hero-banner img{width:100%;height:220px;object-fit:cover;display:block}
+.hero-banner .overlay{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.1));display:flex;flex-direction:column;justify-content:flex-end;padding:18px}
+.hero-banner .overlay h1{font-size:30px}
+.hero-banner .overlay p{color:#d4d4d4}
+.price{color:#facc15;font-weight:800}
+
+/* Rodapé do criador */
+.creator-footer{background:#f7f2e7;color:#222;text-align:center;padding:28px 16px 24px;border-radius:16px;margin-top:28px}
+.creator-pole{width:120px;height:8px;margin:0 auto 18px;border-radius:4px;background:repeating-linear-gradient(45deg,#1e40af 0 14px,#fff 14px 28px,#dc2626 28px 42px,#fff 42px 56px);background-size:79px 8px;animation:creatorpole 1.2s linear infinite}
+@keyframes creatorpole{to{background-position:79px 0}}
+.creator-eyebrow{letter-spacing:4px;font-size:13px;color:#8a6d1b;margin:0 0 6px}
+.creator-name{font-size:30px;font-weight:800;letter-spacing:2px;margin:0 0 10px;color:#111}
+.creator-text{color:#555;font-size:15px;line-height:1.5;margin:0 0 18px}
+.creator-btn{display:inline-block;background:#a8842a;color:#fff;font-weight:700;padding:14px 26px;border-radius:999px;text-decoration:none;font-size:16px}
+.creator-btn:hover{background:#8f6f1e}
+.creator-copy{color:#777;font-size:13px;margin:18px 0 0}
+.slot-cols{display:flex;gap:16px;flex-wrap:wrap}
+.slot-col{flex:1;min-width:140px}
+.slot-col h3{margin:4px 0 8px;color:#f59e0b}

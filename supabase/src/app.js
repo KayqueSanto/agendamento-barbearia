@@ -91,7 +91,7 @@ function bookingOut(r) {
 async function showShops() {
   const shops = await q("shops", (t) => t.select("id,code,name,tagline,address,active").eq("active", true).order("name"));
   const owner_set = !!(await ownerHash());
-  app.innerHTML = `<img class="hero" src="./public/imagens/hero.webp" alt="Barbearia"><h1>Escolha sua barbearia</h1><p class="sub">Cada barbearia tem seu link, seus serviços e sua agenda. Nada se cruza.</p>
+  app.innerHTML = `<img class="hero" src="./hero.webp" alt="Barbearia"><h1>Escolha sua barbearia</h1><p class="sub">Cada barbearia tem seu link, seus serviços e sua agenda. Nada se cruza.</p>
   ${shops.map((s) => `<div class="card shopcard" onclick="openShop('${s.code}')">
     <div class="row"><b>${esc(s.name)}</b><button class="star" onclick="event.stopPropagation();toggleFavList('${s.code}')" title="Salvar como preferida">${fav() === s.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
     <p class="muted">${esc(s.tagline || "")} ${esc(s.address || "")}</p><p class="muted">Link: #/${esc(s.code)}</p></div>`).join("") || "<p class='muted'>Nenhuma barbearia ativa ainda. O dono do app cadastra a primeira na área do dono.</p>"}
@@ -112,7 +112,7 @@ async function openShop(code, push = true) {
 function renderShop() {
   const { shop, services, barbers } = state.pub;
   const tabs = [["agendar", "Agendar"], ["meus", "Meus horários"], ["lista", "Lista do barbeiro"], ["admin", "Admin"]];
-  app.innerHTML = `<div class="hero-banner"><img src="./public/imagens/hero.webp" alt="Barbearia"><div class="overlay"><h1>${esc(shop.name)}</h1><p>${esc(shop.tagline || "Tradição e estilo em cada corte")}</p></div></div><div class="row"><button class="secondary" onclick="location.hash='';showShops()">← Trocar de barbearia</button><button class="star" onclick="toggleFav('${shop.code}')" title="Salvar como preferida">${fav() === shop.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
+  app.innerHTML = `<div class="hero-banner"><img src="./hero.webp" alt="Barbearia"><div class="overlay"><h1>${esc(shop.name)}</h1><p>${esc(shop.tagline || "Tradição e estilo em cada corte")}</p></div></div><div class="row"><button class="secondary" onclick="location.hash='';showShops()">← Trocar de barbearia</button><button class="star" onclick="toggleFav('${shop.code}')" title="Salvar como preferida">${fav() === shop.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
   <p class="sub">${esc(shop.tagline || "")} ${esc(shop.address || "")}</p>
   <div class="tabs">${tabs.map(([k, l]) => `<button class="${state.tab === k ? "sel" : "secondary"}" onclick="state.tab='${k}';renderShop()">${l}</button>`).join("")}</div>
   <div id="pane"></div><footer><a onclick="showOwner()">Área do dono do app</a><br><br>${footerHTML()}</footer>`;
@@ -129,6 +129,8 @@ function barberLimit(barberId) {
 
 function renderBook() {
   const { services, barbers } = state.pub;
+  if (!state.service && services.length) state.service = services[0];
+  if (!state.date) state.date = todayISO();
   const pane = $("#pane");
   pane.innerHTML = `<h2>Serviço</h2><div>${services.map((s) => `<span class="pill free ${state.service?.id === s.id ? "sel" : ""}" onclick="pickService('${s.id}')">${esc(s.name)} — ${brl(s.price)} • ${s.duration} min</span>`).join("") || "<p class='muted'>Nenhum serviço cadastrado ainda.</p>"}</div>
   <h2>Barbeiro</h2><div><span class="pill free ${!state.barber ? "sel" : ""}" onclick="state.barber=null;state.time=null;renderBook()">Sem preferência</span>
