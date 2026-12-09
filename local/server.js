@@ -81,6 +81,34 @@ try { db.prepare("ALTER TABLE blocks ADD COLUMN end_date TEXT").run(); } catch (
 try { db.prepare("ALTER TABLE barbers ADD COLUMN max_days_ahead INTEGER NOT NULL DEFAULT 30").run(); } catch (e) {}
 try { db.prepare("UPDATE blocks SET end_date=date WHERE end_date IS NULL OR end_date=''").run(); } catch (e) {}
 // ---------- datas / horários ----------
+
+// Aviso de WhatsApp para o barbeiro (API do WhatsApp Business, modelo "agendamento_novo").
+// Configure as variáveis de ambiente WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID.
+// Nunca trava o agendamento: se falhar, só registra no log.
+async function notifyBarberWhatsApp(barber, customerName, serviceName, date, start) {
+  try {
+    const token = process.env.WHATSAPP_TOKEN || "";
+    const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+    const to = String(barber?.phone || "").replace(/\D/g, "");
+    if (!token || !phoneId || !to) return;
+    const phone = to.startsWith("55") ? to : "55" + to;
+    const fmtD = date.split("-").reverse().join("/");
+    await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp", to: phone, type: "template",
+        template: { name: "agendamento_novo", language: { code: "pt_BR" },
+          components: [{ type: "body", parameters: [
+            { type: "text", text: customerName },
+            { type: "text", text: serviceName },
+            { type: "text", text: fmtD },
+            { type: "text", text: start },
+          ] }] },
+      }),
+    });
+  } catch (e) { console.warn("WhatsApp do barbeiro não enviado:", e.message); }
+}
 const todayISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -308,6 +336,7 @@ const server = http.createServer(async (req, res) => {
       db.prepare("INSERT INTO bookings(id,shop_id,code,customer_name,phone,service_id,service_name,service_price,barber_id,barber_name,date,start_min,end_min,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(id, shop.id, genCode(), b.customerName, b.phone.replace(/\D/g, ""), service.id, service.name, service.price, chosen.id, chosen.name, b.date, start, end, "confirmed", new Date().toISOString());
       bumpStat(shop.id, todayISO(), "booked");
+      notifyBarberWhatsApp(chosen, b.customerName, service.name, b.date, toHHMM(start));
       const row = db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
       return send(res, 200, { ok: true, booking: bookingOut(row) });
     }
@@ -354,9 +383,9 @@ const server = http.createServer(async (req, res) => {
       const barber = db.prepare("SELECT id,name,phone FROM barbers WHERE id=? AND shop_id=? AND active=1").get(barberId, shop.id);
       if (!barber) return send(res, 404, { error: "Barbeiro não encontrado" });
       const date = todayISO();
-      const rows = db.prepare("SELECT customer_name,service_name,start_min,end_min FROM bookings WHERE shop_id=? AND barber_id=? AND date=? AND status='confirmed' ORDER BY start_min").all(shop.id, barberId, date);
+      const rows = db.prepare("SELECT id,customer_name,service_name,start_min,end_min FROM bookings WHERE shop_id=? AND barber_id=? AND date=? AND status='confirmed' ORDER BY start_min").all(shop.id, barberId, date);
       const fmt = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
-      return send(res, 200, { date, barber: barber.name, barber_phone: barber.phone || "", bookings: rows.map(r => ({ name: r.customer_name, service: r.service_name, start: fmt(r.start_min), end: fmt(r.end_min) })) });
+      return send(res, 200, { date, barber: barber.name, barber_phone: barber.phone || "", bookings: rows.map(r => ({ id: r.id, name: r.customer_name, service: r.service_name, start: fmt(r.start_min), end: fmt(r.end_min) })) });
     }
 
     // ----- admin da loja -----
@@ -444,6 +473,7 @@ const server = http.createServer(async (req, res) => {
         db.prepare("INSERT INTO bookings(id,shop_id,code,customer_name,phone,service_id,service_name,service_price,barber_id,barber_name,date,start_min,end_min,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .run(id, shop.id, genCode(), b.customerName, String(b.phone || "").replace(/\D/g, ""), service.id, service.name, service.price, barber.id, barber.name, b.date, start, end, "confirmed", new Date().toISOString());
         bumpStat(shop.id, todayISO(), "booked");
+        notifyBarberWhatsApp(barber, b.customerName, service.name, b.date, b.start);
         return send(res, 200, { ok: true, booking: bookingOut(db.prepare("SELECT * FROM bookings WHERE id=?").get(id)) });
       }
     }

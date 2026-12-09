@@ -37,6 +37,22 @@ function statusLabel(b) {
   const start = new Date(b.date + "T" + b.start + ":00");
   return new Date() >= start ? "Confirmado" : "Aguardando";
 }
+
+// Som de notificação (dois bipes) quando entra um agendamento novo na Lista do dia
+function playNotifySound() {
+  try {
+    const ctx = window._audioCtx || (window._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === "suspended") ctx.resume();
+    [880, 1174].forEach((freq, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = freq;
+      const t0 = ctx.currentTime + i * 0.18;
+      g.gain.setValueAtTime(0.15, t0);
+      o.start(t0); o.stop(t0 + 0.15);
+    });
+  } catch (e) { /* sem som nesse navegador */ }
+}
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -179,8 +195,17 @@ function renderBarberList() {
     try {
       const d = await api(`/api/shops/${state.shop.code}/today?barberId=${id}`);
       const box = $("#blist"); if (!box) return;
+      const seen = state._listSeen || (state._listSeen = new Set());
+      const fresh = d.bookings.filter((b) => !seen.has(b.id));
+      if (seen.size && fresh.length) {
+        playNotifySound();
+        box.insertAdjacentHTML("beforebegin", `<div class="notify-banner">🔔 Novo agendamento: ${esc(fresh[0].name)} às ${esc(fresh[0].start)} — ${esc(fresh[0].service)}</div>`);
+        setTimeout(() => document.querySelector(".notify-banner")?.remove(), 8000);
+      }
+      d.bookings.forEach((b) => seen.add(b.id));
+      const freshIds = new Set(fresh.map((b) => b.id));
       box.innerHTML = d.bookings.length
-        ? `<p class="muted">${esc(d.barber)}${d.barber_phone ? " • " + esc(d.barber_phone) : ""} — ${fmtDate(d.date)} • ${d.bookings.length} marcado(s)</p>` + d.bookings.map(b => `<div class="card"><b>${esc(b.start)} – ${esc(b.end)}</b> — ${esc(b.name)}<br><span class="muted">${esc(b.service)}</span></div>`).join("")
+        ? `<p class="muted">${esc(d.barber)}${d.barber_phone ? " • " + esc(d.barber_phone) : ""} — ${fmtDate(d.date)} • ${d.bookings.length} marcado(s)</p>` + d.bookings.map(b => `<div class="card${freshIds.has(b.id) ? " new-booking" : ""}"><b>${esc(b.start)} – ${esc(b.end)}</b> — ${esc(b.name)}<br><span class="muted">${esc(b.service)}</span></div>`).join("")
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(d.barber)}.</p>`;
     } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
