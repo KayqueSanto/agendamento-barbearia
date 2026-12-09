@@ -253,8 +253,9 @@ async function doBook() {
     const { error } = await sb.from("bookings").insert(row);
     if (error) throw new Error(error.message);
     await bumpStat(state.shop.id, todayISO(), "booked");
-    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${row.code} — ${fmtDate(date)} às ${toHHMM(start)} com ${esc(chosen.name)}.</span>`;
+    $("#msg").innerHTML = `<span class="ok">Marcado! Código ${row.code} — ${fmtDate(date)} às ${toHHMM(start)} com ${esc(chosen.name)}.</span><br><span class="muted">Em 5 segundos você vai para Meus horários…</span>`;
     state.time = null;
+    setTimeout(() => { state.tab = "meus"; renderShop(); loadMine(); }, 5000);
   } catch (e) { $("#msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 
