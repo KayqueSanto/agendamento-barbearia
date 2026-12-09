@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 // Contato para cotações — ALTERE AQUI: troque o número abaixo pelo seu WhatsApp
 const CONTACT_PHONE = "(11) 97306-7369";
 const CONTACT_WHATSAPP = "https://wa.me/5511973067369?text=Ol%C3%A1%2C%20Kayque!%20Quero%20uma%20cota%C3%A7%C3%A3o%20do%20app%20Agendamento%20Barbearia.";
-const footerHTML = () => `<footer>Criado por <b>Kayque Santos</b><br>Para cotações: <a href="${CONTACT_WHATSAPP}" target="_blank" rel="noopener">${CONTACT_PHONE}</a></footer>`;
+const footerHTML = () => `<footer class="creator-footer"><div class="creator-pole"></div><p class="creator-eyebrow">✂ CRIADO POR</p><p class="creator-name">KAYQUE SANTOS</p><p class="creator-text">Quer um sistema de agendamento como este para a sua barbearia?<br>Peça uma cotação.</p><a class="creator-btn" href="${CONTACT_WHATSAPP}" target="_blank" rel="noopener">💬 Contato para cotações &nbsp;·&nbsp; ${CONTACT_PHONE}</a><p class="creator-copy">© 2026 Kayque Santos. Todos os direitos reservados.</p></footer>`;
 const app = $("#app");
 const state = { shop: null, pub: null, service: null, barber: null, date: null, time: null, phone: "", adminPin: "", ownerPin: "", ownerLogged: false, admin: null, tab: "agendar", adminTab: "agenda" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -30,7 +30,7 @@ async function showShops() {
   ${shops.map((s) => `<div class="card shopcard" onclick="openShop('${s.code}')">
     <div class="row"><b>${esc(s.name)}</b><button class="star" onclick="event.stopPropagation();toggleFavList('${s.code}')" title="Salvar como preferida">${fav() === s.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
     <p class="muted">${esc(s.tagline || "")} ${esc(s.address || "")}</p><p class="muted">Link: #/${esc(s.code)}</p></div>`).join("") || "<p class='muted'>Nenhuma barbearia ativa ainda. O dono do app cadastra a primeira na área do dono.</p>"}
-  <footer><a onclick="showOwner()">${owner_set ? "Área do dono do app" : "Área do dono do app — definir PIN do dono"}</a><br><br>Criado por <b>Kayque Santos</b><br>Para cotações: <a href="${CONTACT_WHATSAPP}" target="_blank" rel="noopener">${CONTACT_PHONE}</a></footer>`;
+  <footer><a onclick="showOwner()">${owner_set ? "Área do dono do app" : "Área do dono do app — definir PIN do dono"}</a><br><br>${footerHTML()}</footer>`;
 }
 
 // ---------- loja (cliente) ----------
@@ -46,7 +46,7 @@ function renderShop() {
   app.innerHTML = `<div class="hero-banner"><img src="/imagens/hero.webp" alt="Barbearia"><div class="overlay"><h1>${esc(shop.name)}</h1><p>${esc(shop.tagline || "Tradição e estilo em cada corte")}</p></div></div><div class="row"><button class="secondary" onclick="location.hash='';showShops()">← Trocar de barbearia</button><button class="star" onclick="toggleFav('${shop.code}')" title="Salvar/remover como preferida">${fav() === shop.code ? "★ Favoritada" : "☆ Favoritar"}</button></div>
   <p class="sub">${esc(shop.tagline || "")} ${esc(shop.address || "")}</p>
   <div class="tabs">${tabs.map(([k, l]) => `<button class="${state.tab === k ? "sel" : "secondary"}" onclick="state.tab='${k}';renderShop()">${l}</button>`).join("")}</div>
-  <div id="pane"></div><footer><a onclick="showOwner()">Área do dono do app</a><br><br>Criado por <b>Kayque Santos</b><br>Para cotações: <a href="${CONTACT_WHATSAPP}" target="_blank" rel="noopener">${CONTACT_PHONE}</a></footer>`;
+  <div id="pane"></div><footer><a onclick="showOwner()">Área do dono do app</a><br><br>${footerHTML()}</footer>`;
   if (state.tab === "agendar") renderBook();
   if (state.tab === "meus") renderMine();
   if (state.tab === "admin") renderAdminLogin();
