@@ -40,7 +40,8 @@ footer a{color:#facc15;cursor:pointer}
 
 /* Rodapé do criador */
 .creator-footer{background:#f7f2e7;color:#222;text-align:center;padding:28px 16px 24px;border-radius:16px;margin-top:28px}
-.creator-pole{width:120px;height:8px;margin:0 auto 18px;border-radius:4px;background:repeating-linear-gradient(45deg,#1e40af 0 14px,#fff 14px 28px,#dc2626 28px 42px,#fff 42px 56px)}
+.creator-pole{width:120px;height:8px;margin:0 auto 18px;border-radius:4px;background:repeating-linear-gradient(45deg,#1e40af 0 14px,#fff 14px 28px,#dc2626 28px 42px,#fff 42px 56px);background-size:79px 8px;animation:creatorpole 1.2s linear infinite}
+@keyframes creatorpole{to{background-position:79px 0}}
 .creator-eyebrow{letter-spacing:4px;font-size:13px;color:#8a6d1b;margin:0 0 6px}
 .creator-name{font-size:30px;font-weight:800;letter-spacing:2px;margin:0 0 10px;color:#111}
 .creator-text{color:#555;font-size:15px;line-height:1.5;margin:0 0 18px}
