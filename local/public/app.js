@@ -38,20 +38,38 @@ function statusLabel(b) {
   return new Date() >= start ? "Confirmado" : "Aguardando";
 }
 
-// Som de notificação (dois bipes) quando entra um agendamento novo na Lista do dia
+
+// Som de notificação: precisa ser destravado por um toque do usuário
+// (o navegador bloqueia áudio sem gesto). O botão "Ativar som" liga o som
+// e o botão "Testar som" toca na hora para conferir.
+function unlockSound() {
+  window._soundUnlocked = true;
+  try {
+    const ctx = window._audioCtx || (window._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === "suspended") return ctx.resume();
+  } catch (e) {}
+  return Promise.resolve();
+}
+function enableSound() {
+  state._soundOn = true;
+  unlockSound().then(() => { playNotifySound(); toast("Som ligado"); });
+}
 function playNotifySound() {
+  if (!state._soundOn && !window._soundUnlocked) return;
   try {
     const ctx = window._audioCtx || (window._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
     if (ctx.state === "suspended") ctx.resume();
-    [880, 1174].forEach((freq, i) => {
+    [880, 1174, 880].forEach((freq, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.connect(g); g.connect(ctx.destination);
       o.frequency.value = freq;
-      const t0 = ctx.currentTime + i * 0.18;
-      g.gain.setValueAtTime(0.15, t0);
-      o.start(t0); o.stop(t0 + 0.15);
+      const t0 = ctx.currentTime + i * 0.2;
+      g.gain.setValueAtTime(0.2, t0);
+      g.gain.exponentialRampToValueAtTime(0.01, t0 + 0.18);
+      o.start(t0); o.stop(t0 + 0.2);
     });
   } catch (e) { /* sem som nesse navegador */ }
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
 }
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -188,6 +206,7 @@ function renderBarberList() {
   const { barbers } = state.pub;
   const pane = $("#pane");
   pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Escolha o barbeiro. Só aparece quem está marcado hoje. Quem cancelou ou reagendou para outro dia sai da lista. Atualiza sozinha a cada 10 minutos.</p>
+  <div class="row"><button class="secondary" onclick="enableSound()">🔔 Ativar som</button><button class="secondary" onclick="unlockSound().then(()=>{state._soundOn=true;playNotifySound();})">Testar som</button><button class="secondary" onclick="load();loadUpcoming()">Atualizar agora</button></div>
   <label class="prof-label">Profissional</label><select id="blist-barber">${barbers.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
   <div id="blist"></div>
   <h3>Próximos agendamentos</h3><p class="muted">Quem vem nos próximos dias. Quando chega o dia, já está na Lista do dia.</p>
@@ -211,6 +230,7 @@ function renderBarberList() {
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(d.barber)}.</p>`;
     } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
+  pane.addEventListener("pointerdown", () => unlockSound(), { once: true });
   $("#blist-barber").onchange = () => { state._listSeen = new Set(); load(); loadUpcoming(); };
   load(); loadUpcoming();
   clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") { load(); loadUpcoming(); } }, 600000);
