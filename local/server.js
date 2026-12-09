@@ -388,6 +388,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { date, barber: barber.name, barber_phone: barber.phone || "", bookings: rows.map(r => ({ id: r.id, name: r.customer_name, service: r.service_name, start: fmt(r.start_min), end: fmt(r.end_min) })) });
     }
 
+    const upcoming = p.match(/^\/api\/shops\/([^/]+)\/upcoming$/);
+    if (m === "GET" && upcoming) {
+      const shop = getShop(decodeURIComponent(upcoming[1]));
+      if (!shop || !shop.active) return send(res, 404, { error: "Barbearia não encontrada" });
+      const barberId = url.searchParams.get("barberId") || "";
+      if (!barberId) return send(res, 400, { error: "Escolha o barbeiro" });
+      const rows = db.prepare("SELECT id,customer_name,service_name,start_min,end_min,date FROM bookings WHERE shop_id=? AND barber_id=? AND date>? AND status='confirmed' ORDER BY date, start_min LIMIT 60").all(shop.id, barberId, todayISO());
+      const fmt = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+      return send(res, 200, { bookings: rows.map(r => ({ id: r.id, date: r.date, name: r.customer_name, service: r.service_name, start: fmt(r.start_min), end: fmt(r.end_min) })) });
+    }
+
     // ----- admin da loja -----
     const adminLogin = p.match(/^\/api\/shops\/([^/]+)\/admin\/login$/);
     if (m === "POST" && adminLogin) {

@@ -189,7 +189,9 @@ function renderBarberList() {
   const pane = $("#pane");
   pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Escolha o barbeiro. Só aparece quem está marcado hoje. Quem cancelou ou reagendou para outro dia sai da lista. Atualiza sozinha a cada 30 segundos.</p>
   <label>Barbeiro</label><select id="blist-barber">${barbers.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
-  <div id="blist"></div>`;
+  <div id="blist"></div>
+  <h3>Próximos agendamentos</h3><p class="muted">Quem vem nos próximos dias. Quando chega o dia, já está na Lista do dia.</p>
+  <div id="upcoming"></div>`;
   const load = async () => {
     const id = $("#blist-barber")?.value; if (!id) return;
     try {
@@ -209,9 +211,23 @@ function renderBarberList() {
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(d.barber)}.</p>`;
     } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $("#blist-barber").onchange = load;
-  load();
-  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") load(); }, 30000);
+  $("#blist-barber").onchange = () => { state._listSeen = new Set(); load(); loadUpcoming(); };
+  load(); loadUpcoming();
+  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") { load(); loadUpcoming(); } }, 30000);
+}
+async function loadUpcoming() {
+  const id = $("#blist-barber")?.value; if (!id) return;
+  const box = $("#upcoming"); if (!box) return;
+  try {
+    const d = await api(`/api/shops/${state.shop.code}/upcoming?barberId=${id}`);
+    if (!d.bookings.length) { box.innerHTML = "<p class='muted'>Nenhum agendamento nos próximos dias.</p>"; return; }
+    const byDate = {};
+    d.bookings.forEach((b) => { (byDate[b.date] ||= []).push(b); });
+    box.innerHTML = Object.keys(byDate).sort().map((date) => {
+      const wd = new Date(date + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "long" });
+      return `<h3>${wd} — ${fmtDate(date)}</h3>` + byDate[date].map((b) => `<div class="card"><b>${esc(b.start)} – ${esc(b.end)}</b> — ${esc(b.name)}<br><span class="muted">${esc(b.service)}</span></div>`).join("");
+    }).join("");
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
 // ---------- meus horários ----------

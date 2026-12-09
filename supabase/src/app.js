@@ -367,7 +367,9 @@ function renderBarberList() {
   const pane = $("#pane");
   pane.innerHTML = `<h2>Lista do barbeiro — hoje</h2><p class="muted">Escolha o barbeiro. Só aparece quem está marcado hoje. Quem cancelou ou reagendou para outro dia sai da lista. Atualiza sozinha a cada 30 segundos.</p>
   <label>Barbeiro</label><select id="blist-barber">${barbers.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
-  <div id="blist"></div>`;
+  <div id="blist"></div>
+  <h3>Próximos agendamentos</h3><p class="muted">Quem vem nos próximos dias. Quando chega o dia, já está na Lista do dia.</p>
+  <div id="upcoming"></div>`;
   const load = async () => {
     const id = $("#blist-barber")?.value; if (!id) return;
     try {
@@ -390,9 +392,23 @@ function renderBarberList() {
         : `<p class="muted">Nenhum horário marcado hoje para ${esc(barber?.name || "")}.${phoneLine}</p>`;
     } catch (e) { const box = $("#blist"); if (box) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $("#blist-barber").onchange = load;
-  load();
-  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") load(); }, 30000);
+  $("#blist-barber").onchange = () => { state._listSeen = new Set(); load(); loadUpcoming(); };
+  load(); loadUpcoming();
+  clearInterval(state._listTimer); state._listTimer = setInterval(() => { if (state.tab === "lista") { load(); loadUpcoming(); } }, 30000);
+}
+async function loadUpcoming() {
+  const id = $("#blist-barber")?.value; if (!id) return;
+  const box = $("#upcoming"); if (!box) return;
+  try {
+    const rows = await q("bookings", (x) => x.select("id,customer_name,service_name,start_min,end_min,date").eq("shop_id", state.shop.id).eq("barber_id", id).eq("status", "confirmed").gt("date", todayISO()).order("date").order("start_min").limit(60));
+    if (!rows.length) { box.innerHTML = "<p class='muted'>Nenhum agendamento nos próximos dias.</p>"; return; }
+    const byDate = {};
+    rows.forEach((b) => { (byDate[b.date] ||= []).push(b); });
+    box.innerHTML = Object.keys(byDate).sort().map((date) => {
+      const wd = new Date(date + "T12:00:00Z").toLocaleDateString("pt-BR", { weekday: "long" });
+      return `<h3>${wd} — ${fmtDate(date)}</h3>` + byDate[date].map((b) => `<div class="card"><b>${esc(toHHMM(b.start_min))} – ${esc(toHHMM(b.end_min))}</b> — ${esc(b.customer_name)}<br><span class="muted">${esc(b.service_name)}</span></div>`).join("");
+    }).join("");
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
 // ---------- meus horários ----------
