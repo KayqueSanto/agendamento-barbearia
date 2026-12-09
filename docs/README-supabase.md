@@ -103,6 +103,13 @@ porque o app busca o Supabase e o JavaScript dele (CDN).
   número é por barbeiro): cadastre na aba **Barbeiros** — no campo
   do novo barbeiro ou no "Salvar número" de cada barbeiro — e ele
   aparece na lista do dia daquele barbeiro.
+- **Dias de antecedência por barbeiro:** o prazo para agendar não é
+  só da loja — cada barbeiro tem o seu, na aba **Barbeiros**
+  ("Dias de antecedência", ao criar o barbeiro ou ao salvar os
+  dados dele; padrão 30 dias). Ao escolher um barbeiro, só aparecem
+  dias dentro do limite dele; sem barbeiro escolhido, vale o limite
+  da loja (aba **Loja**). Para aplicar em um projeto que já rodou o
+  SQL antigo, rode o `supabase.sql` novamente no SQL Editor.
 - **Dono do app:** cria/desativa/reseta/exclui lojas, e o PIN de
   dono abre o admin de qualquer loja.
 - **Resumo de ontem:** na agenda do admin, quantos marcaram,
